@@ -3,6 +3,7 @@ package ru.fileplay.client;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -18,6 +19,10 @@ public final class ClientCommands {
     @SubscribeEvent
     public static void register(RegisterClientCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("fileplayclient")
+                .then(Commands.literal("open").executes(context -> {
+                    Minecraft.getInstance().setScreen(new FileplayScreen());
+                    return 1;
+                }))
                 .then(Commands.literal("catalog").executes(context -> {
                     ClientAudioCache.requestCatalog();
                     context.getSource().sendSuccess(() -> Component.literal("[Fileplay] Catalog requested."), false);
