@@ -4,9 +4,9 @@ Server-synchronized music player for Minecraft 1.21.1 / NeoForge 21.1.x / Java 2
 
 ## Current development status
 
-This is an early server-side development build, **not a playable music release**.
+This is an early development build, **not yet a playable music release**.
 
-Implemented so far:
+Implemented:
 - Creates `fileplaymusik/` in the server root and indexes OGG, MP3, WAV, FLAC, M4A and AAC files.
 - Watches the library directory for file additions, changes and deletions.
 - Uses SHA-256 content IDs; unique short ID prefixes are accepted by commands.
@@ -14,6 +14,8 @@ Implemented so far:
 - Personal playlists stored in `fileplaymusik/playlists.json`, owned by player UUID.
 - Admin-only `/fileplay skip`.
 - 30-second vote skip with a fixed electorate snapshot, one vote per player, and a 60% threshold among electorate members still online.
+- Registered NeoForge 1.21.1 custom payloads for requesting an audio file and receiving bounded 24 KiB chunks.
+- Server-side request cooldown and one active transfer per player; client-side cache assembles chunks and verifies SHA-256 before finalizing the file.
 
 ## Commands currently available
 
@@ -32,4 +34,4 @@ Implemented so far:
 
 ## Not implemented yet
 
-Client/server audio transfer, local audio decoding and playback, synchronized playback state, GUI, seeking, per-player volume/mute controls, and automatic advance on track completion are still outstanding. Do not install this milestone expecting music playback.
+A user-facing GUI/catalog request flow, actual audio decoding and local playback, synchronized playback state, seeking, per-player volume/mute controls, and automatic advance on track completion are still outstanding. The transfer/cache protocol is implemented but not yet connected to a complete in-game playback workflow. Do not install this milestone expecting music playback.
