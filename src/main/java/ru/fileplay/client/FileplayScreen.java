@@ -16,6 +16,7 @@ public final class FileplayScreen extends Screen {
     private static final int ROW_HEIGHT = 19;
     private static final int VISIBLE_ROWS = 8;
     private int selectedIndex = -1;
+    private int pageIndex = 0;
     private String status = "Каталог ещё не загружен.";
 
     public FileplayScreen() {
@@ -26,6 +27,12 @@ public final class FileplayScreen extends Screen {
     protected void init() {
         int center = width / 2;
         int buttonY = height - 34;
+        addRenderableWidget(Button.builder(Component.literal("‹"), button -> pageIndex = Math.max(0, pageIndex - 1))
+                .bounds(center - 154, 34, 26, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("›"), button -> {
+            int pages = Math.max(1, (ClientAudioCache.catalog().size() + VISIBLE_ROWS - 1) / VISIBLE_ROWS);
+            pageIndex = Math.min(pages - 1, pageIndex + 1);
+        }).bounds(center + 128, 34, 26, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Обновить"), button -> {
             ClientAudioCache.requestCatalog();
             status = "Запрашиваю каталог...";
@@ -104,20 +111,25 @@ public final class FileplayScreen extends Screen {
         renderBackground(graphics, mouseX, mouseY, partialTick);
         graphics.drawCenteredString(font, title, width / 2, 20, 0xFFFFFF);
         List<NetworkPayloads.TrackInfo> tracks = ClientAudioCache.catalog();
+        int pages = Math.max(1, (tracks.size() + VISIBLE_ROWS - 1) / VISIBLE_ROWS);
+        pageIndex = Math.max(0, Math.min(pageIndex, pages - 1));
         graphics.drawCenteredString(font, "Сейчас играет: " + ClientAudioCache.nowPlayingLabel(), width / 2, 39, 0xD0D0D0);
         graphics.drawString(font, "Треков: " + tracks.size(), width / 2 - 154, 55, 0xA0A0A0);
-        int visible = Math.min(VISIBLE_ROWS, tracks.size());
-        for (int i = 0; i < visible; i++) {
-            NetworkPayloads.TrackInfo track = tracks.get(i);
-            int y = ROW_TOP + i * ROW_HEIGHT;
-            int color = i == selectedIndex ? 0xFFFF55 : 0xFFFFFF;
+        graphics.drawString(font, "Страница " + (pageIndex + 1) + "/" + pages, width / 2 + 55, 55, 0xA0A0A0);
+        int start = pageIndex * VISIBLE_ROWS;
+        int visible = Math.min(VISIBLE_ROWS, Math.max(0, tracks.size() - start));
+        for (int row = 0; row < visible; row++) {
+            int index = start + row;
+            NetworkPayloads.TrackInfo track = tracks.get(index);
+            int y = ROW_TOP + row * ROW_HEIGHT;
+            int color = index == selectedIndex ? 0xFFFF55 : 0xFFFFFF;
             String line = track.title() + "  [" + track.hash().substring(0, 10) + "]  " + formatSize(track.size());
             graphics.drawString(font, line, width / 2 - 154, y, color);
         }
         if (tracks.isEmpty()) {
             graphics.drawCenteredString(font, "Сервер пока не прислал список музыки.", width / 2, ROW_TOP + 8, 0xAAAAAA);
         } else if (tracks.size() > VISIBLE_ROWS) {
-            graphics.drawString(font, "Показаны первые " + VISIBLE_ROWS + " треков.", width / 2 - 154,
+            graphics.drawString(font, "Показаны треки " + (start + 1) + "–" + (start + visible) + ".", width / 2 - 154,
                     ROW_TOP + VISIBLE_ROWS * ROW_HEIGHT, 0xA0A0A0);
         }
         graphics.drawCenteredString(font, status + " | " + ClientAudioPlayer.status(), width / 2, height - 108, 0xB0B0B0);
@@ -132,7 +144,7 @@ public final class FileplayScreen extends Screen {
         if (super.mouseClicked(mouseX, mouseY, button)) return true;
         if (button == 0 && mouseX >= width / 2 - 160 && mouseX <= width / 2 + 160 &&
                 mouseY >= ROW_TOP && mouseY < ROW_TOP + VISIBLE_ROWS * ROW_HEIGHT) {
-            int index = (int) ((mouseY - ROW_TOP) / ROW_HEIGHT);
+            int index = pageIndex * VISIBLE_ROWS + (int) ((mouseY - ROW_TOP) / ROW_HEIGHT);
             if (index < ClientAudioCache.catalog().size()) {
                 selectedIndex = index;
                 status = "Выбран: " + ClientAudioCache.catalog().get(index).title();

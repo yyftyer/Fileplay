@@ -60,7 +60,7 @@ Client commands:
 ## Remaining work before release
 
 - Seeking and a proper progress bar.
-- Persistent per-requester volume/mute settings (current controls are local to the running client session).
+- Fine-grained seeking and a proper progress bar.
 - Better transfer retry/acknowledgement handling and disconnect cleanup.
 - Confirm automatic next-track timing on OGG/MP3/WAV/FLAC/AAC samples; some containers do not expose duration metadata, in which case auto-advance is unavailable for that file.
 - Full real-world runtime testing with a dedicated server and at least two clients, including OGG/MP3/WAV/FLAC/AAC sample files.

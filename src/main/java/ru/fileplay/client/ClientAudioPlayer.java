@@ -8,8 +8,15 @@ import javax.sound.sampled.DataLine;
 import javax.sound.sampled.LineUnavailableException;
 import javax.sound.sampled.SourceDataLine;
 import javax.sound.sampled.UnsupportedAudioFileException;
+import net.minecraft.client.Minecraft;
+import ru.fileplay.Fileplay;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Properties;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -25,6 +32,7 @@ public final class ClientAudioPlayer {
     private static volatile boolean muted;
     private static volatile float volume = 1.0f;
     private static volatile String currentRequesterId = "";
+    private static boolean settingsLoaded;
     private static final Map<String, Float> REQUESTER_VOLUMES = new ConcurrentHashMap<>();
     private static final Set<String> MUTED_REQUESTERS = ConcurrentHashMap.newKeySet();
     private static volatile String status = "Остановлено";
@@ -211,24 +219,80 @@ public final class ClientAudioPlayer {
     public static float volume() { return volume; }
     public static void setMuted(boolean value) { muted = value; }
     public static boolean isMuted() { return muted; }
-    public static void setCurrentRequester(String requesterId) { currentRequesterId = requesterId == null ? "" : requesterId; }
+    public static void setCurrentRequester(String requesterId) {
+        ensureSettingsLoaded();
+        currentRequesterId = requesterId == null ? "" : requesterId;
+    }
     public static String currentRequesterId() { return currentRequesterId; }
     public static float currentRequesterVolume() {
+        ensureSettingsLoaded();
         return currentRequesterId.isBlank() ? 1.0f : REQUESTER_VOLUMES.getOrDefault(currentRequesterId, 1.0f);
     }
     public static float adjustCurrentRequesterVolume(float delta) {
+        ensureSettingsLoaded();
         if (currentRequesterId.isBlank()) return 1.0f;
         float next = Math.max(0.0f, Math.min(1.0f, currentRequesterVolume() + delta));
         REQUESTER_VOLUMES.put(currentRequesterId, next);
+        saveSettings();
         return next;
     }
     public static boolean toggleCurrentRequesterMute() {
+        ensureSettingsLoaded();
         if (currentRequesterId.isBlank()) return false;
-        if (MUTED_REQUESTERS.remove(currentRequesterId)) return false;
-        MUTED_REQUESTERS.add(currentRequesterId);
-        return true;
+        boolean mutedNow;
+        if (MUTED_REQUESTERS.remove(currentRequesterId)) mutedNow = false;
+        else { MUTED_REQUESTERS.add(currentRequesterId); mutedNow = true; }
+        saveSettings();
+        return mutedNow;
     }
     public static boolean isCurrentRequesterMuted() {
+        ensureSettingsLoaded();
         return !currentRequesterId.isBlank() && MUTED_REQUESTERS.contains(currentRequesterId);
+    }
+
+    private static synchronized void ensureSettingsLoaded() {
+        if (settingsLoaded) return;
+        settingsLoaded = true;
+        Path file = settingsFile();
+        if (!Files.isRegularFile(file)) return;
+        Properties properties = new Properties();
+        try (InputStream input = Files.newInputStream(file)) {
+            properties.load(input);
+            for (String key : properties.stringPropertyNames()) {
+                if (key.startsWith("volume.")) {
+                    String id = key.substring("volume.".length());
+                    try { REQUESTER_VOLUMES.put(id, Math.max(0.0f, Math.min(1.0f, Float.parseFloat(properties.getProperty(key))))); }
+                    catch (NumberFormatException ignored) { }
+                } else if (key.startsWith("muted.") && Boolean.parseBoolean(properties.getProperty(key))) {
+                    MUTED_REQUESTERS.add(key.substring("muted.".length()));
+                }
+            }
+        } catch (IOException e) {
+            Fileplay.LOGGER.warn("Could not load Fileplay local audio settings", e);
+        }
+    }
+
+    private static synchronized void saveSettings() {
+        Properties properties = new Properties();
+        REQUESTER_VOLUMES.forEach((id, value) -> properties.setProperty("volume." + id, Float.toString(value)));
+        MUTED_REQUESTERS.forEach(id -> properties.setProperty("muted." + id, "true"));
+        Path file = settingsFile();
+        try {
+            Files.createDirectories(file.getParent());
+            Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
+            try (OutputStream output = Files.newOutputStream(temporary)) {
+                properties.store(output, "Fileplay local requester audio settings");
+            }
+            try { Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
+            catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            Fileplay.LOGGER.warn("Could not save Fileplay local audio settings", e);
+        }
+    }
+
+    private static Path settingsFile() {
+        return Minecraft.getInstance().gameDirectory.toPath().resolve("fileplay").resolve("audio-settings.properties");
     }
 }
