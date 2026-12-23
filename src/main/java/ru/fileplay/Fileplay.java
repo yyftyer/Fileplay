@@ -46,6 +46,20 @@ public final class Fileplay {
     }
 
     private void onServerTick(ServerTickEvent.Post event) {
+        if (queue != null && library != null && queue.current().isPresent() && !queue.paused()) {
+            long gameTime = event.getServer().overworld().getGameTime();
+            var current = queue.current().orElseThrow();
+            var track = library.find(current.trackId());
+            if (track.isPresent() && track.get().durationMillis() > 0L &&
+                    queue.positionTicks(gameTime) * 50L >= track.get().durationMillis()) {
+                var next = queue.skip();
+                if (next.isPresent()) queue.startPlayback(gameTime);
+                NetworkPayloads.broadcastPlaybackState(event.getServer());
+                event.getServer().getPlayerList().broadcastSystemMessage(
+                        net.minecraft.network.chat.Component.literal("[Fileplay] Track finished. Next: " +
+                                next.map(PlaybackQueue.QueuedTrack::title).orElse("queue empty")), false);
+            }
+        }
         if (queue != null && queue.expireVote(System.currentTimeMillis())) {
             event.getServer().getPlayerList().broadcastSystemMessage(
                     net.minecraft.network.chat.Component.literal("[Fileplay] Vote skip expired."), false);

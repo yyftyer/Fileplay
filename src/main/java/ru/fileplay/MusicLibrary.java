@@ -1,6 +1,8 @@
 package ru.fileplay;
 
 import java.io.IOException;
+import javax.sound.sampled.AudioFileFormat;
+import javax.sound.sampled.AudioSystem;
 import java.io.InputStream;
 import java.nio.file.*;
 import java.security.MessageDigest;
@@ -78,10 +80,27 @@ public final class MusicLibrary implements AutoCloseable {
             String title = name.substring(0, name.lastIndexOf('.'));
             // A file may be rewritten in place; discard its previous content hash to avoid stale duplicates.
             tracks.entrySet().removeIf(entry -> entry.getValue().fileName().equals(name));
-            tracks.put(hash, new Track(hash, hash, name, title, Files.size(normalized), normalized));
+            long durationMillis = readDurationMillis(normalized);
+            tracks.put(hash, new Track(hash, hash, name, title, Files.size(normalized), durationMillis, normalized));
         } catch (IOException e) {
             Fileplay.LOGGER.warn("Could not index audio file {}", path, e);
         }
+    }
+
+    private static long readDurationMillis(Path path) {
+        try {
+            AudioFileFormat audio = AudioSystem.getAudioFileFormat(path.toFile());
+            Object duration = audio.properties().get("duration");
+            if (duration instanceof Number number && number.longValue() > 0L)
+                return number.longValue() / 1_000L;
+            int frames = audio.getFrameLength();
+            float frameRate = audio.getFormat().getFrameRate();
+            if (frames > 0 && frameRate > 0.0f) return Math.round(frames * 1000.0 / frameRate);
+        } catch (Exception ignored) {
+            // Some containers do not expose duration in their header. Playback remains available,
+            // but automatic advance is disabled for those tracks until a duration can be determined.
+        }
+        return 0L;
     }
 
     private static String sha256(Path path) throws IOException {
@@ -132,5 +151,5 @@ public final class MusicLibrary implements AutoCloseable {
         if (watcher != null) watcher.interrupt();
     }
 
-    public record Track(String id, String sha256, String fileName, String title, long size, Path path) { }
+    public record Track(String id, String sha256, String fileName, String title, long size, long durationMillis, Path path) { }
 }
