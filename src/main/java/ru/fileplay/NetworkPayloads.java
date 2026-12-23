@@ -72,10 +72,10 @@ public final class NetworkPayloads {
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
         registrar.playToServer(RequestTrack.TYPE, RequestTrack.CODEC, NetworkPayloads::handleRequest);
-        registrar.playToClient(TrackChunk.TYPE, TrackChunk.CODEC, (payload, context) ->
-                net.neoforged.fml.util.DistExecutor.unsafeRunWhenOn(
-                        net.neoforged.api.distmarker.Dist.CLIENT,
-                        () -> () -> ClientAudioCache.accept(payload)));
+        registrar.playToClient(TrackChunk.TYPE, TrackChunk.CODEC, (payload, context) -> {
+            if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT)
+                java.util.concurrent.CompletableFuture.runAsync(() -> ClientAudioCache.accept(payload));
+        });
     }
 
     private static void handleRequest(RequestTrack request, IPayloadContext context) {
@@ -119,6 +119,8 @@ public final class NetworkPayloads {
                         }
                         byte[] data = java.util.Arrays.copyOf(buffer, wanted);
                         PacketDistributor.sendToPlayer(player, new TrackChunk(selected.sha256(), index, total, size, data));
+                        // Keep the connection's outbound queue bounded for large music files.
+                        if (index + 1 < total) TimeUnit.MILLISECONDS.sleep(1);
                     }
                 }
             } catch (IOException | RuntimeException e) {
