@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 public final class MusicLibrary implements AutoCloseable {
-    private static final Set<String> EXTENSIONS = Set.of("ogg", "mp3", "wav", "flac", "m4a", "aac");
+    private static final Set<String> EXTENSIONS = Set.of("ogg", "mp3", "wav", "flac", "aac");
     private final Path directory;
     private final Map<String, Track> tracks = new ConcurrentHashMap<>();
     private final AtomicBoolean running = new AtomicBoolean();
@@ -89,7 +89,7 @@ public final class MusicLibrary implements AutoCloseable {
 
     private static long readDurationMillis(Path path) {
         try {
-            AudioFileFormat audio = AudioSystem.getAudioFileFormat(path.toFile());
+            AudioFileFormat audio = AudioFormats.getAudioFileFormat(path);
             Object duration = audio.properties().get("duration");
             if (duration instanceof Number number && number.longValue() > 0L)
                 return number.longValue() / 1_000L;

@@ -11,7 +11,7 @@ Fileplay now has a client catalog screen, a JavaSound playback engine, bounded a
 ## Server library
 
 - On first server startup, Fileplay creates `fileplaymusik/` beside `mods`, `config` and `world`.
-- Supported library extensions are OGG, MP3, WAV, FLAC, M4A and AAC.
+- Supported library extensions are OGG Vorbis, MP3, WAV, FLAC and AAC (ADTS). M4A/MP4 containers are not supported yet.
 - The directory watcher indexes additions and changes without a server restart.
 - Tracks use SHA-256 content IDs; unique short prefixes work in server commands.
 - The server sends only catalog metadata in the catalog response. Audio is sent separately in bounded 24 KiB chunks, capped at 256 MiB per track.
@@ -62,8 +62,8 @@ Client commands:
 - Seeking and a proper progress bar.
 - Persistent per-requester volume/mute settings (current controls are local to the running client session).
 - Better transfer retry/acknowledgement handling and disconnect cleanup.
-- Confirm automatic next-track timing on OGG/MP3/WAV/FLAC/M4A/AAC samples; some containers do not expose duration metadata, in which case auto-advance is unavailable for that file.
-- Full real-world runtime testing with a dedicated server and at least two clients, including OGG/MP3/WAV/FLAC/M4A/AAC sample files.
+- Confirm automatic next-track timing on OGG/MP3/WAV/FLAC/AAC samples; some containers do not expose duration metadata, in which case auto-advance is unavailable for that file.
+- Full real-world runtime testing with a dedicated server and at least two clients, including OGG/MP3/WAV/FLAC/AAC sample files.
 - Verify mod startup and audio output on both Windows and Linux.
 
 The current catalog screen shows a first page of tracks; pagination/scrolling is not implemented yet.

@@ -3,6 +3,7 @@ package ru.fileplay.client;
 import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioInputStream;
 import javax.sound.sampled.AudioSystem;
+import ru.fileplay.AudioFormats;
 import javax.sound.sampled.DataLine;
 import javax.sound.sampled.LineUnavailableException;
 import javax.sound.sampled.SourceDataLine;
@@ -46,7 +47,7 @@ public final class ClientAudioPlayer {
 
     private static void playWorker(Path file, long startOffsetMillis, long token) {
         SourceDataLine line = null;
-        try (AudioInputStream encoded = AudioSystem.getAudioInputStream(file.toFile())) {
+        try (AudioInputStream encoded = AudioFormats.getAudioInputStream(file)) {
             AudioFormat source = encoded.getFormat();
             float sampleRate = source.getSampleRate() > 0 ? source.getSampleRate() : 44_100.0f;
             int channels = source.getChannels() >= 2 ? 2 : 1;

@@ -134,9 +134,13 @@ public final class NetworkPayloads {
                     int total = buf.readVarInt();
                     long totalBytes = buf.readVarLong();
                     int length = buf.readVarInt();
-                    if (length < 0 || length > CHUNK_BYTES || index < 0 || total < 1 ||
+                    if (!SHA256.matcher(hash).matches() || length < 0 || length > CHUNK_BYTES || index < 0 || total < 1 ||
                             index >= total || totalBytes < 1 || totalBytes > MAX_TRACK_BYTES)
                         throw new DecoderException("Invalid Fileplay audio chunk metadata");
+                    long expectedChunks = (totalBytes + CHUNK_BYTES - 1L) / CHUNK_BYTES;
+                    int expectedLength = (int) Math.min(CHUNK_BYTES, totalBytes - (long) index * CHUNK_BYTES);
+                    if (total != expectedChunks || length != expectedLength)
+                        throw new DecoderException("Inconsistent Fileplay audio chunk");
                     byte[] data = new byte[length];
                     buf.readBytes(data);
                     return new TrackChunk(hash, index, total, totalBytes, data);

@@ -10,7 +10,7 @@ import ru.fileplay.NetworkPayloads;
 import java.nio.file.Path;
 import java.util.List;
 
-/** First usable catalog browser; playback controls will be added with the audio engine. */
+/** Client catalog browser with download, preview, and local requester controls. */
 public final class FileplayScreen extends Screen {
     private static final int ROW_TOP = 72;
     private static final int ROW_HEIGHT = 19;
