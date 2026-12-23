@@ -19,6 +19,7 @@ public final class Fileplay {
     private static PlayerPlaylists playlists;
 
     public Fileplay(IEventBus modBus) {
+        modBus.addListener(NetworkPayloads::register);
         NeoForge.EVENT_BUS.addListener(this::onServerStarted);
         NeoForge.EVENT_BUS.addListener(this::onServerStopping);
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
