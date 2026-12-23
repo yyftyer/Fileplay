@@ -67,6 +67,8 @@ public final class MusicLibrary implements AutoCloseable {
             String name = normalized.getFileName().toString();
             String hash = sha256(normalized);
             String title = name.substring(0, name.lastIndexOf('.'));
+            // A file may be rewritten in place; discard its previous content hash to avoid stale duplicates.
+            tracks.entrySet().removeIf(entry -> entry.getValue().fileName().equals(name));
             tracks.put(hash, new Track(hash, hash, name, title, Files.size(normalized), normalized));
         } catch (IOException e) {
             Fileplay.LOGGER.warn("Could not index audio file {}", path, e);
