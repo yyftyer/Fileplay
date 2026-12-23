@@ -34,10 +34,39 @@ public final class FileplayScreen extends Screen {
                 .bounds(center - 48, buttonY, 92, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), button -> onClose())
                 .bounds(center + 58, buttonY, 92, 20).build());
+
+        int playbackY = height - 60;
+        addRenderableWidget(Button.builder(Component.literal("▶ Play"), button -> playSelected())
+                .bounds(center - 132, playbackY, 82, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("⏯ Пауза"), button -> {
+            ClientAudioPlayer.togglePause();
+            status = ClientAudioPlayer.status();
+        }).bounds(center - 41, playbackY, 82, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("■ Stop"), button -> {
+            ClientAudioPlayer.stop();
+            status = ClientAudioPlayer.status();
+        }).bounds(center + 50, playbackY, 82, 20).build());
         if (ClientAudioCache.catalog().isEmpty()) {
             ClientAudioCache.requestCatalog();
             status = "Запрашиваю каталог...";
         }
+    }
+
+    private void playSelected() {
+        List<NetworkPayloads.TrackInfo> tracks = ClientAudioCache.catalog();
+        if (selectedIndex < 0 || selectedIndex >= tracks.size()) {
+            status = "Сначала выбери трек в списке.";
+            return;
+        }
+        NetworkPayloads.TrackInfo track = tracks.get(selectedIndex);
+        Path cached = ClientAudioCache.cachedFile(track.hash());
+        if (cached == null) {
+            ClientAudioCache.request(track.hash());
+            status = "Трек не скачан. Запросил файл: " + track.title();
+            return;
+        }
+        ClientAudioPlayer.play(cached);
+        status = "Запущен локальный трек: " + track.title();
     }
 
     private void downloadSelected() {
@@ -76,7 +105,9 @@ public final class FileplayScreen extends Screen {
             graphics.drawString(font, "Показаны первые " + VISIBLE_ROWS + " треков.", width / 2 - 154,
                     ROW_TOP + VISIBLE_ROWS * ROW_HEIGHT, 0xA0A0A0);
         }
-        graphics.drawCenteredString(font, status, width / 2, height - 52, 0xB0B0B0);
+        graphics.drawCenteredString(font, status + " | " + ClientAudioPlayer.status(), width / 2, height - 84, 0xB0B0B0);
+        graphics.drawCenteredString(font, "Локальное воспроизведение • " + ClientAudioPlayer.positionMillis() / 1000 + " сек.",
+                width / 2, height - 72, 0x909090);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
