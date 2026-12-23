@@ -14,6 +14,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.util.Set;
+import java.util.List;
+import java.util.ArrayList;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -30,6 +32,50 @@ public final class NetworkPayloads {
     private static final ConcurrentHashMap<UUID, Long> LAST_REQUEST = new ConcurrentHashMap<>();
 
     private NetworkPayloads() {}
+
+    private static final int MAX_CATALOG_TRACKS = 4096;
+
+    public record RequestCatalog() implements CustomPacketPayload {
+        public static final Type<RequestCatalog> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "request_catalog"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestCatalog> CODEC = StreamCodec.unit(new RequestCatalog());
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    public record TrackInfo(String hash, String title, String fileName, long size) {
+        static void encode(RegistryFriendlyByteBuf buf, TrackInfo value) {
+            buf.writeUtf(value.hash(), 64);
+            buf.writeUtf(value.title(), 256);
+            buf.writeUtf(value.fileName(), 256);
+            buf.writeVarLong(value.size());
+        }
+        static TrackInfo decode(RegistryFriendlyByteBuf buf) {
+            String hash = buf.readUtf(64);
+            String title = buf.readUtf(256);
+            String fileName = buf.readUtf(256);
+            long size = buf.readVarLong();
+            if (!SHA256.matcher(hash).matches() || size < 0 || size > MAX_TRACK_BYTES)
+                throw new DecoderException("Invalid Fileplay catalog entry");
+            return new TrackInfo(hash, title, fileName, size);
+        }
+    }
+
+    public record CatalogResponse(List<TrackInfo> tracks) implements CustomPacketPayload {
+        public static final Type<CatalogResponse> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "catalog"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, CatalogResponse> CODEC = StreamCodec.of(
+                (buf, value) -> {
+                    if (value.tracks().size() > MAX_CATALOG_TRACKS) throw new DecoderException("Fileplay catalog too large");
+                    buf.writeVarInt(value.tracks().size());
+                    value.tracks().forEach(track -> TrackInfo.encode(buf, track));
+                },
+                buf -> {
+                    int count = buf.readVarInt();
+                    if (count < 0 || count > MAX_CATALOG_TRACKS) throw new DecoderException("Invalid Fileplay catalog size");
+                    List<TrackInfo> tracks = new ArrayList<>(count);
+                    for (int i = 0; i < count; i++) tracks.add(TrackInfo.decode(buf));
+                    return new CatalogResponse(List.copyOf(tracks));
+                });
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
 
     public record RequestTrack(String hash) implements CustomPacketPayload {
         public static final Type<RequestTrack> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "request_track"));
@@ -71,10 +117,27 @@ public final class NetworkPayloads {
 
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
+        registrar.playToServer(RequestCatalog.TYPE, RequestCatalog.CODEC, NetworkPayloads::handleCatalogRequest);
         registrar.playToServer(RequestTrack.TYPE, RequestTrack.CODEC, NetworkPayloads::handleRequest);
+        registrar.playToClient(CatalogResponse.TYPE, CatalogResponse.CODEC, (payload, context) -> {
+            if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT)
+                context.enqueueWork(() -> ClientAudioCache.acceptCatalog(payload.tracks()));
+        });
         registrar.playToClient(TrackChunk.TYPE, TrackChunk.CODEC, (payload, context) -> {
             if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT)
                 java.util.concurrent.CompletableFuture.runAsync(() -> ClientAudioCache.accept(payload));
+        });
+    }
+
+    private static void handleCatalogRequest(RequestCatalog request, IPayloadContext context) {
+        if (!(context.player() instanceof ServerPlayer player)) return;
+        context.enqueueWork(() -> {
+            MusicLibrary library = Fileplay.getLibrary();
+            if (library == null) return;
+            List<TrackInfo> tracks = library.getTracks().stream().limit(MAX_CATALOG_TRACKS)
+                    .map(track -> new TrackInfo(track.sha256(), track.title(), track.fileName(), track.size()))
+                    .toList();
+            PacketDistributor.sendToPlayer(player, new CatalogResponse(tracks));
         });
     }
 
