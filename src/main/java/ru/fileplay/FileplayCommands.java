@@ -13,7 +13,7 @@ public final class FileplayCommands {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher,
                                 Supplier<MusicLibrary> library,
-                                Supplier<PlaybackQueue> queueSupplier) {
+                                Supplier<PlaybackQueue> queueSupplier, Supplier<PlayerPlaylists> playlistSupplier) {
         dispatcher.register(Commands.literal("fileplay")
             .then(Commands.literal("list").executes(ctx -> {
                 MusicLibrary lib = library.get();
@@ -76,6 +76,57 @@ public final class FileplayCommands {
                 .then(Commands.literal("no").executes(ctx -> castVote(ctx.getSource(), queueSupplier, false))))
         );
     }
+
+
+        dispatcher.register(Commands.literal("fileplay")
+            .then(Commands.literal("playlist")
+                .then(Commands.literal("create").then(Commands.argument("name", StringArgumentType.string()).executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    PlayerPlaylists store = playlistSupplier.get();
+                    boolean ok = store != null && store.create(player.getUUID(), StringArgumentType.getString(ctx, "name"));
+                    if (ok) ctx.getSource().sendSuccess(() -> Component.literal("Playlist created."), false);
+                    else ctx.getSource().sendFailure(Component.literal("Cannot create playlist (name may already exist or be invalid)."));
+                    return ok ? 1 : 0;
+                })))
+                .then(Commands.literal("delete").then(Commands.argument("name", StringArgumentType.string()).executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    PlayerPlaylists store = playlistSupplier.get();
+                    boolean ok = store != null && store.delete(player.getUUID(), StringArgumentType.getString(ctx, "name"));
+                    if (ok) ctx.getSource().sendSuccess(() -> Component.literal("Playlist deleted."), false);
+                    else ctx.getSource().sendFailure(Component.literal("Playlist not found; only your own playlists can be deleted."));
+                    return ok ? 1 : 0;
+                })))
+                .then(Commands.literal("list").executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    PlayerPlaylists store = playlistSupplier.get();
+                    if (store == null) return 0;
+                    var owned = store.list(player.getUUID());
+                    ctx.getSource().sendSuccess(() -> Component.literal("Your playlists: " + owned.size()), false);
+                    owned.forEach((name, ids) -> ctx.getSource().sendSuccess(() -> Component.literal(name + " (" + ids.size() + " tracks)"), false));
+                    return owned.size();
+                }))
+                .then(Commands.literal("add").then(Commands.argument("name", StringArgumentType.string())
+                    .then(Commands.argument("trackId", StringArgumentType.word()).executes(ctx -> {
+                        ServerPlayer player = ctx.getSource().getPlayerOrException();
+                        PlayerPlaylists store = playlistSupplier.get();
+                        MusicLibrary lib = library.get();
+                        String trackId = StringArgumentType.getString(ctx, "trackId");
+                        boolean validTrack = lib != null && lib.find(trackId).isPresent();
+                        boolean ok = store != null && validTrack && store.add(player.getUUID(), StringArgumentType.getString(ctx, "name"), trackId);
+                        if (ok) ctx.getSource().sendSuccess(() -> Component.literal("Track added to your playlist."), false);
+                        else ctx.getSource().sendFailure(Component.literal("Playlist or track not found, or track already exists."));
+                        return ok ? 1 : 0;
+                    }))))
+                .then(Commands.literal("remove").then(Commands.argument("name", StringArgumentType.string())
+                    .then(Commands.argument("trackId", StringArgumentType.word()).executes(ctx -> {
+                        ServerPlayer player = ctx.getSource().getPlayerOrException();
+                        PlayerPlaylists store = playlistSupplier.get();
+                        boolean ok = store != null && store.remove(player.getUUID(), StringArgumentType.getString(ctx, "name"), StringArgumentType.getString(ctx, "trackId"));
+                        if (ok) ctx.getSource().sendSuccess(() -> Component.literal("Track removed from your playlist."), false);
+                        else ctx.getSource().sendFailure(Component.literal("Playlist or track not found."));
+                        return ok ? 1 : 0;
+                    }))))
+            ));
 
     private static int castVote(CommandSourceStack source, Supplier<PlaybackQueue> queueSupplier, boolean yes)
             throws com.mojang.brigadier.exceptions.CommandSyntaxException {
