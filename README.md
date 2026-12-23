@@ -19,7 +19,7 @@ Fileplay now has a client catalog screen, a JavaSound playback engine, bounded a
 
 ## Shared playback and queue
 
-- The server owns the current track and queue.
+- The server owns the current track and queue (maximum 500 waiting tracks).
 - Adding the first track starts it for connected clients; later players joining receive the current track and elapsed position.
 - Pause/resume and operator skip broadcast updated playback state.
 - The queue is persisted in `fileplaymusik/queue.json`.
@@ -50,6 +50,8 @@ Client commands:
 - `/fileplayclient catalog` — request the catalog.
 - `/fileplayclient list` — print the received catalog.
 - `/fileplayclient fetch <sha256>` — request a specific track file.
+
+The catalog screen also has a **В очередь** action; the server validates each request and rate-limits it per player.
 
 ## Playlists and voting
 

@@ -8,6 +8,7 @@ import java.nio.file.*;
 import java.util.*;
 
 public final class PlaybackQueue {
+    private static final int MAX_QUEUED_TRACKS = 500;
     private final Deque<QueuedTrack> queue = new ArrayDeque<>();
     private final Path persistenceFile;
     private QueuedTrack current;
@@ -22,7 +23,10 @@ public final class PlaybackQueue {
         load();
     }
 
+    public synchronized boolean canEnqueue() { return current == null || queue.size() < MAX_QUEUED_TRACKS; }
+
     public synchronized QueuedTrack enqueue(MusicLibrary.Track track, UUID requesterId, String requesterName) {
+        if (!canEnqueue()) throw new IllegalStateException("Fileplay queue is full");
         QueuedTrack item = new QueuedTrack(track.id(), track.title(), requesterId, requesterName);
         if (current == null) {
             current = item;

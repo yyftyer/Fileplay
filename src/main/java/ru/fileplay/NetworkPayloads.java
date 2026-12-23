@@ -32,6 +32,7 @@ public final class NetworkPayloads {
     private static final Set<UUID> ACTIVE_TRANSFERS = ConcurrentHashMap.newKeySet();
     private static final ConcurrentHashMap<UUID, Long> LAST_REQUEST = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<UUID, Long> LAST_CATALOG_REQUEST = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID, Long> LAST_ENQUEUE_REQUEST = new ConcurrentHashMap<>();
 
     private NetworkPayloads() {}
 
@@ -107,6 +108,14 @@ public final class NetworkPayloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
+    public record RequestEnqueue(String hash) implements CustomPacketPayload {
+        public static final Type<RequestEnqueue> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "request_enqueue"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestEnqueue> CODEC = StreamCodec.of(
+                (buf, value) -> buf.writeUtf(value.hash(), 64),
+                buf -> new RequestEnqueue(buf.readUtf(64)));
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
     public record RequestTrack(String hash) implements CustomPacketPayload {
         public static final Type<RequestTrack> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "request_track"));
         public static final StreamCodec<RegistryFriendlyByteBuf, RequestTrack> CODEC = StreamCodec.of(
@@ -152,6 +161,7 @@ public final class NetworkPayloads {
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
         registrar.playToServer(RequestCatalog.TYPE, RequestCatalog.CODEC, NetworkPayloads::handleCatalogRequest);
+        registrar.playToServer(RequestEnqueue.TYPE, RequestEnqueue.CODEC, NetworkPayloads::handleEnqueueRequest);
         registrar.playToServer(RequestTrack.TYPE, RequestTrack.CODEC, NetworkPayloads::handleRequest);
         registrar.playToClient(CatalogResponse.TYPE, CatalogResponse.CODEC, (payload, context) -> {
             if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT)
@@ -171,6 +181,7 @@ public final class NetworkPayloads {
         ACTIVE_TRANSFERS.remove(playerId);
         LAST_REQUEST.remove(playerId);
         LAST_CATALOG_REQUEST.remove(playerId);
+        LAST_ENQUEUE_REQUEST.remove(playerId);
     }
 
     public static void broadcastPlaybackState(MinecraftServer server) {
@@ -194,6 +205,29 @@ public final class NetworkPayloads {
         long gameTime = server.overworld().getGameTime();
         return new PlaybackState(track.get().sha256(), current.get().title(), current.get().requesterId().toString(),
                 current.get().requesterName(), queue.playbackId(), queue.positionTicks(gameTime), queue.paused());
+    }
+
+    private static void handleEnqueueRequest(RequestEnqueue request, IPayloadContext context) {
+        if (!(context.player() instanceof ServerPlayer player) || !SHA256.matcher(request.hash()).matches()) return;
+        context.enqueueWork(() -> {
+            long now = System.currentTimeMillis();
+            Long previous = LAST_ENQUEUE_REQUEST.put(player.getUUID(), now);
+            if (previous != null && now - previous < 1_500L) return;
+            MusicLibrary library = Fileplay.getLibrary();
+            PlaybackQueue queue = Fileplay.getQueue();
+            if (library == null || queue == null || !queue.canEnqueue()) return;
+            var track = library.find(request.hash());
+            if (track.isEmpty()) return;
+            boolean wasIdle = queue.current().isEmpty();
+            queue.enqueue(track.get(), player.getUUID(), player.getGameProfile().getName());
+            if (wasIdle) {
+                queue.startPlayback(player.getServer().overworld().getGameTime());
+                broadcastPlaybackState(player.getServer());
+            }
+            player.getServer().getPlayerList().broadcastSystemMessage(
+                    net.minecraft.network.chat.Component.literal("[Fileplay] " + track.get().title() +
+                            " added to queue by " + player.getGameProfile().getName() + "."), false);
+        });
     }
 
     private static void handleCatalogRequest(RequestCatalog request, IPayloadContext context) {

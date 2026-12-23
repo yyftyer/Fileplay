@@ -32,6 +32,10 @@ public final class FileplayCommands {
                 var track = lib.find(id);
                 if (track.isEmpty()) { ctx.getSource().sendFailure(Component.literal("Unknown track ID. Use /fileplay list.")); return 0; }
                 ServerPlayer player = ctx.getSource().getPlayerOrException();
+                if (!queue.canEnqueue()) {
+                    ctx.getSource().sendFailure(Component.literal("Fileplay queue is full (maximum 500 queued tracks)."));
+                    return 0;
+                }
                 boolean wasIdle = queue.current().isEmpty();
                 var item = queue.enqueue(track.get(), player.getUUID(), player.getGameProfile().getName());
                 boolean becameCurrent = wasIdle;

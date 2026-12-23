@@ -66,6 +66,10 @@ public final class ClientAudioCache {
         return pending.state.title() + " — " + pending.state.requesterName();
     }
 
+    public static void enqueue(String sha256) {
+        PacketDistributor.sendToServer(new NetworkPayloads.RequestEnqueue(sha256));
+    }
+
     public static void request(String sha256) {
         if (sha256 == null || !SHA256.matcher(sha256).matches()) return;
         PacketDistributor.sendToServer(new NetworkPayloads.RequestTrack(sha256));
