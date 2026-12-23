@@ -58,7 +58,7 @@ public final class FileplayScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics);
+        renderBackground(graphics, mouseX, mouseY, partialTick);
         graphics.drawCenteredString(font, title, width / 2, 20, 0xFFFFFF);
         List<NetworkPayloads.TrackInfo> tracks = ClientAudioCache.catalog();
         graphics.drawString(font, "Треков: " + tracks.size(), width / 2 - 154, 39, 0xA0A0A0);
