@@ -1,0 +1,115 @@
+package ru.fileplay;
+
+import net.minecraft.client.Minecraft;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.file.*;
+import java.security.MessageDigest;
+import java.util.BitSet;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/** Client-side verified cache. Audio is not decoded or played by this milestone yet. */
+public final class ClientAudioCache {
+    private static final Pattern SHA256 = Pattern.compile("[a-f0-9]{64}");
+    private static final Map<String, Transfer> TRANSFERS = new HashMap<>();
+
+    private ClientAudioCache() {}
+
+    public static void request(String sha256) {
+        if (sha256 == null || !SHA256.matcher(sha256).matches()) return;
+        PacketDistributor.sendToServer(new NetworkPayloads.RequestTrack(sha256));
+    }
+
+    public static synchronized Path cachedFile(String sha256) {
+        if (!SHA256.matcher(sha256).matches()) return null;
+        Path file = cacheDirectory().resolve(sha256 + ".audio");
+        return Files.isRegularFile(file) ? file : null;
+    }
+
+    public static synchronized void accept(NetworkPayloads.TrackChunk chunk) {
+        if (!SHA256.matcher(chunk.hash()).matches() || chunk.data().length > NetworkPayloads.CHUNK_BYTES ||
+                chunk.totalChunks() < 1 || chunk.index() < 0 || chunk.index() >= chunk.totalChunks() ||
+                chunk.totalBytes() < 1 || chunk.totalBytes() > 256L * 1024L * 1024L) return;
+        try {
+            Path directory = cacheDirectory();
+            Files.createDirectories(directory);
+            Path part = directory.resolve(chunk.hash() + ".part");
+            Transfer transfer = TRANSFERS.get(chunk.hash());
+            if (transfer == null) {
+                transfer = new Transfer(part, chunk.totalChunks(), chunk.totalBytes());
+                TRANSFERS.put(chunk.hash(), transfer);
+                try (RandomAccessFile file = new RandomAccessFile(part.toFile(), "rw")) {
+                    file.setLength(chunk.totalBytes());
+                }
+            }
+            if (transfer.totalChunks != chunk.totalChunks() || transfer.totalBytes != chunk.totalBytes()) {
+                TRANSFERS.remove(chunk.hash());
+                Files.deleteIfExists(part);
+                return;
+            }
+            if (!transfer.received.get(chunk.index())) {
+                long offset = (long) chunk.index() * NetworkPayloads.CHUNK_BYTES;
+                try (RandomAccessFile file = new RandomAccessFile(part.toFile(), "rw")) {
+                    file.seek(offset);
+                    file.write(chunk.data());
+                }
+                transfer.received.set(chunk.index());
+                transfer.receivedCount++;
+            }
+            if (transfer.receivedCount == transfer.totalChunks) {
+                if (!sha256(part).equals(chunk.hash())) {
+                    TRANSFERS.remove(chunk.hash());
+                    Files.deleteIfExists(part);
+                    Fileplay.LOGGER.warn("Fileplay cache hash mismatch for {}", chunk.hash());
+                    return;
+                }
+                Path destination = directory.resolve(chunk.hash() + ".audio");
+                try { Files.move(part, destination, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
+                catch (AtomicMoveNotSupportedException ignored) {
+                    Files.move(part, destination, StandardCopyOption.REPLACE_EXISTING);
+                }
+                TRANSFERS.remove(chunk.hash());
+                Fileplay.LOGGER.info("Cached Fileplay track {}", chunk.hash());
+            }
+        } catch (IOException e) {
+            TRANSFERS.remove(chunk.hash());
+            Fileplay.LOGGER.warn("Could not write Fileplay cache chunk", e);
+        }
+    }
+
+    private static Path cacheDirectory() {
+        return Minecraft.getInstance().gameDirectory.toPath().resolve("fileplay").resolve("cache");
+    }
+
+    private static String sha256(Path file) throws IOException {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (var input = Files.newInputStream(file)) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = input.read(buffer)) != -1) digest.update(buffer, 0, read);
+            }
+            return java.util.HexFormat.of().formatHex(digest.digest());
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    private static final class Transfer {
+        final Path part;
+        final int totalChunks;
+        final long totalBytes;
+        final BitSet received;
+        int receivedCount;
+        Transfer(Path part, int totalChunks, long totalBytes) {
+            this.part = part;
+            this.totalChunks = totalChunks;
+            this.totalBytes = totalBytes;
+            this.received = new BitSet(totalChunks);
+        }
+    }
+}
