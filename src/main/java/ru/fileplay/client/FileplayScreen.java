@@ -12,9 +12,9 @@ import java.util.List;
 
 /** First usable catalog browser; playback controls will be added with the audio engine. */
 public final class FileplayScreen extends Screen {
-    private static final int ROW_TOP = 58;
+    private static final int ROW_TOP = 72;
     private static final int ROW_HEIGHT = 19;
-    private static final int VISIBLE_ROWS = 12;
+    private static final int VISIBLE_ROWS = 8;
     private int selectedIndex = -1;
     private String status = "Каталог ещё не загружен.";
 
@@ -36,7 +36,7 @@ public final class FileplayScreen extends Screen {
                 .bounds(center + 58, buttonY, 92, 20).build());
 
         int playbackY = height - 60;
-        addRenderableWidget(Button.builder(Component.literal("▶ Play"), button -> playSelected())
+        addRenderableWidget(Button.builder(Component.literal("Preview"), button -> playSelected())
                 .bounds(center - 132, playbackY, 82, 20).build());
         addRenderableWidget(Button.builder(Component.literal("⏯ Пауза"), button -> {
             ClientAudioPlayer.togglePause();
@@ -46,6 +46,20 @@ public final class FileplayScreen extends Screen {
             ClientAudioPlayer.stop();
             status = ClientAudioPlayer.status();
         }).bounds(center + 50, playbackY, 82, 20).build());
+
+        int volumeY = height - 84;
+        addRenderableWidget(Button.builder(Component.literal("Vol −"), button -> {
+            float value = ClientAudioPlayer.adjustCurrentRequesterVolume(-0.1f);
+            status = "Громкость автора: " + Math.round(value * 100) + "%";
+        }).bounds(center - 132, volumeY, 82, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Vol +"), button -> {
+            float value = ClientAudioPlayer.adjustCurrentRequesterVolume(0.1f);
+            status = "Громкость автора: " + Math.round(value * 100) + "%";
+        }).bounds(center - 41, volumeY, 82, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Mute"), button -> {
+            boolean muted = ClientAudioPlayer.toggleCurrentRequesterMute();
+            status = muted ? "Автор заглушён локально." : "Звук автора включён.";
+        }).bounds(center + 50, volumeY, 82, 20).build());
         if (ClientAudioCache.catalog().isEmpty()) {
             ClientAudioCache.requestCatalog();
             status = "Запрашиваю каталог...";
@@ -90,7 +104,8 @@ public final class FileplayScreen extends Screen {
         renderBackground(graphics, mouseX, mouseY, partialTick);
         graphics.drawCenteredString(font, title, width / 2, 20, 0xFFFFFF);
         List<NetworkPayloads.TrackInfo> tracks = ClientAudioCache.catalog();
-        graphics.drawString(font, "Треков: " + tracks.size(), width / 2 - 154, 39, 0xA0A0A0);
+        graphics.drawCenteredString(font, "Сейчас играет: " + ClientAudioCache.nowPlayingLabel(), width / 2, 39, 0xD0D0D0);
+        graphics.drawString(font, "Треков: " + tracks.size(), width / 2 - 154, 55, 0xA0A0A0);
         int visible = Math.min(VISIBLE_ROWS, tracks.size());
         for (int i = 0; i < visible; i++) {
             NetworkPayloads.TrackInfo track = tracks.get(i);
@@ -105,9 +120,10 @@ public final class FileplayScreen extends Screen {
             graphics.drawString(font, "Показаны первые " + VISIBLE_ROWS + " треков.", width / 2 - 154,
                     ROW_TOP + VISIBLE_ROWS * ROW_HEIGHT, 0xA0A0A0);
         }
-        graphics.drawCenteredString(font, status + " | " + ClientAudioPlayer.status(), width / 2, height - 84, 0xB0B0B0);
-        graphics.drawCenteredString(font, "Локальное воспроизведение • " + ClientAudioPlayer.positionMillis() / 1000 + " сек.",
-                width / 2, height - 72, 0x909090);
+        graphics.drawCenteredString(font, status + " | " + ClientAudioPlayer.status(), width / 2, height - 108, 0xB0B0B0);
+        graphics.drawCenteredString(font, "Громкость автора: " + Math.round(ClientAudioPlayer.currentRequesterVolume() * 100) + "% " +
+                        (ClientAudioPlayer.isCurrentRequesterMuted() ? "(mute)" : "") + " • " + ClientAudioPlayer.positionMillis() / 1000 + " сек.",
+                width / 2, height - 96, 0x909090);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 

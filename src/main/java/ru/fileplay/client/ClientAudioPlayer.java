@@ -9,6 +9,9 @@ import javax.sound.sampled.SourceDataLine;
 import javax.sound.sampled.UnsupportedAudioFileException;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Local client audio output. Uses JavaSound providers and a dedicated daemon worker. */
 public final class ClientAudioPlayer {
@@ -19,6 +22,9 @@ public final class ClientAudioPlayer {
     private static volatile boolean paused;
     private static volatile boolean muted;
     private static volatile float volume = 1.0f;
+    private static volatile String currentRequesterId = "";
+    private static final Map<String, Float> REQUESTER_VOLUMES = new ConcurrentHashMap<>();
+    private static final Set<String> MUTED_REQUESTERS = ConcurrentHashMap.newKeySet();
     private static volatile String status = "Остановлено";
 
     private ClientAudioPlayer() {}
@@ -127,7 +133,9 @@ public final class ClientAudioPlayer {
     }
 
     private static void applyVolume(byte[] data, int length, boolean bigEndian) {
-        float gain = muted ? 0.0f : volume;
+        float requesterGain = currentRequesterId.isBlank() ? 1.0f : REQUESTER_VOLUMES.getOrDefault(currentRequesterId, 1.0f);
+        float gain = muted || (!currentRequesterId.isBlank() && MUTED_REQUESTERS.contains(currentRequesterId))
+                ? 0.0f : volume * requesterGain;
         if (gain >= 0.999f) return;
         for (int i = 0; i + 1 < length; i += 2) {
             int raw = bigEndian
@@ -197,4 +205,24 @@ public final class ClientAudioPlayer {
     public static float volume() { return volume; }
     public static void setMuted(boolean value) { muted = value; }
     public static boolean isMuted() { return muted; }
+    public static void setCurrentRequester(String requesterId) { currentRequesterId = requesterId == null ? "" : requesterId; }
+    public static String currentRequesterId() { return currentRequesterId; }
+    public static float currentRequesterVolume() {
+        return currentRequesterId.isBlank() ? 1.0f : REQUESTER_VOLUMES.getOrDefault(currentRequesterId, 1.0f);
+    }
+    public static float adjustCurrentRequesterVolume(float delta) {
+        if (currentRequesterId.isBlank()) return 1.0f;
+        float next = Math.max(0.0f, Math.min(1.0f, currentRequesterVolume() + delta));
+        REQUESTER_VOLUMES.put(currentRequesterId, next);
+        return next;
+    }
+    public static boolean toggleCurrentRequesterMute() {
+        if (currentRequesterId.isBlank()) return false;
+        if (MUTED_REQUESTERS.remove(currentRequesterId)) return false;
+        MUTED_REQUESTERS.add(currentRequesterId);
+        return true;
+    }
+    public static boolean isCurrentRequesterMuted() {
+        return !currentRequesterId.isBlank() && MUTED_REQUESTERS.contains(currentRequesterId);
+    }
 }

@@ -55,8 +55,15 @@ public final class ClientAudioCache {
         long now = Minecraft.getInstance().level == null ? pending.receivedAtGameTime : Minecraft.getInstance().level.getGameTime();
         long ticks = pending.state.positionTicks();
         if (!pending.state.paused()) ticks += Math.max(0L, now - pending.receivedAtGameTime);
+        ClientAudioPlayer.setCurrentRequester(pending.state.requesterId());
         ClientAudioPlayer.play(file, ticks * 50L);
         if (pending.state.paused()) ClientAudioPlayer.pause();
+    }
+
+    public static String nowPlayingLabel() {
+        PendingPlayback pending = pendingPlayback;
+        if (pending == null) return "—";
+        return pending.state.title() + " — " + pending.state.requesterName();
     }
 
     public static void request(String sha256) {
