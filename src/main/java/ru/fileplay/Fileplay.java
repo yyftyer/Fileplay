@@ -27,6 +27,7 @@ public final class Fileplay {
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
         NeoForge.EVENT_BUS.addListener(this::onPlayerLogin);
+        NeoForge.EVENT_BUS.addListener(this::onPlayerLogout);
         LOGGER.info("Fileplay loaded.");
     }
 
@@ -52,6 +53,10 @@ public final class Fileplay {
     private void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player && player.getServer() != null)
             NetworkPayloads.sendPlaybackState(player, player.getServer());
+    }
+
+    private void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        NetworkPayloads.playerLoggedOut(event.getEntity().getUUID());
     }
 
     private void onServerTick(ServerTickEvent.Post event) {

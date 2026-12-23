@@ -18,6 +18,7 @@ public final class ClientAudioPlayer {
     private static final Object PAUSE_LOCK = new Object();
     private static volatile SourceDataLine output;
     private static volatile Thread playbackThread;
+    private static volatile long generation;
     private static volatile boolean stopRequested;
     private static volatile boolean paused;
     private static volatile boolean muted;
@@ -33,16 +34,17 @@ public final class ClientAudioPlayer {
 
     public static synchronized void play(Path file, long startOffsetMillis) {
         stop();
+        long token = ++generation;
         stopRequested = false;
         paused = false;
         status = "Загрузка аудио...";
-        Thread worker = new Thread(() -> playWorker(file, Math.max(0L, startOffsetMillis)), "Fileplay-Audio-Output");
+        Thread worker = new Thread(() -> playWorker(file, Math.max(0L, startOffsetMillis), token), "Fileplay-Audio-Output");
         worker.setDaemon(true);
         playbackThread = worker;
         worker.start();
     }
 
-    private static void playWorker(Path file, long startOffsetMillis) {
+    private static void playWorker(Path file, long startOffsetMillis, long token) {
         SourceDataLine line = null;
         try (AudioInputStream encoded = AudioSystem.getAudioInputStream(file.toFile())) {
             AudioFormat source = encoded.getFormat();
@@ -66,7 +68,7 @@ public final class ClientAudioPlayer {
                     long framesToSkip = (long) (startOffsetMillis * sampleRate / 1000.0);
                     long bytesToSkip = framesToSkip * pcmFormat.getFrameSize();
                     byte[] skipBuffer = new byte[8192];
-                    while (bytesToSkip > 0L && !stopRequested) {
+                    while (bytesToSkip > 0L && !shouldStop(token)) {
                         long skipped = stream.skip(bytesToSkip);
                         if (skipped <= 0L) {
                             int read = stream.read(skipBuffer, 0, (int) Math.min(skipBuffer.length, bytesToSkip));
@@ -85,12 +87,12 @@ public final class ClientAudioPlayer {
 
                 byte[] buffer = new byte[16 * 1024];
                 int read;
-                while (!stopRequested && (read = stream.read(buffer, 0, buffer.length)) != -1) {
-                    waitWhilePaused();
-                    if (stopRequested) break;
+                while (!shouldStop(token) && (read = stream.read(buffer, 0, buffer.length)) != -1) {
+                    waitWhilePaused(token);
+                    if (shouldStop(token)) break;
                     applyVolume(buffer, read, pcmFormat.isBigEndian());
                     int offset = 0;
-                    while (offset < read && !stopRequested) {
+                    while (offset < read && !shouldStop(token)) {
                         offset += line.write(buffer, offset, read - offset);
                     }
                 }
@@ -118,14 +120,16 @@ public final class ClientAudioPlayer {
         }
     }
 
-    private static void waitWhilePaused() {
+    private static boolean shouldStop(long token) { return stopRequested || generation != token; }
+
+    private static void waitWhilePaused(long token) {
         synchronized (PAUSE_LOCK) {
-            while (paused && !stopRequested) {
+            while (paused && !shouldStop(token)) {
                 try {
                     PAUSE_LOCK.wait();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
-                    stopRequested = true;
+                    if (generation == token) stopRequested = true;
                     break;
                 }
             }
@@ -182,6 +186,7 @@ public final class ClientAudioPlayer {
 
     public static void stop() {
         stopRequested = true;
+        generation++;
         paused = false;
         synchronized (PAUSE_LOCK) { PAUSE_LOCK.notifyAll(); }
         SourceDataLine line = output;

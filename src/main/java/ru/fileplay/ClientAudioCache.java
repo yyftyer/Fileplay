@@ -121,8 +121,10 @@ public final class ClientAudioCache {
                 }
                 TRANSFERS.remove(chunk.hash());
                 Fileplay.LOGGER.info("Cached Fileplay track {}", chunk.hash());
-                PendingPlayback pending = pendingPlayback;
-                if (pending != null && pending.state.hash().equals(chunk.hash())) startPendingPlayback(destination);
+                Minecraft.getInstance().execute(() -> {
+                    PendingPlayback pending = pendingPlayback;
+                    if (pending != null && pending.state.hash().equals(chunk.hash())) startPendingPlayback(destination);
+                });
             }
         } catch (IOException e) {
             TRANSFERS.remove(chunk.hash());

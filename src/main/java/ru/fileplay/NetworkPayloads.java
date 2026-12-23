@@ -163,6 +163,12 @@ public final class NetworkPayloads {
         });
     }
 
+    public static void playerLoggedOut(UUID playerId) {
+        ACTIVE_TRANSFERS.remove(playerId);
+        LAST_REQUEST.remove(playerId);
+        LAST_CATALOG_REQUEST.remove(playerId);
+    }
+
     public static void broadcastPlaybackState(MinecraftServer server) {
         PlaybackState state = createPlaybackState(server);
         for (ServerPlayer player : server.getPlayerList().getPlayers())
