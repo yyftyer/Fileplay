@@ -62,7 +62,7 @@ public final class FileplayCommands {
                 PlaybackQueue queue = queueSupplier.get();
                 if (queue == null) return 0;
                 ServerPlayer player = ctx.getSource().getPlayerOrException();
-                var result = queue.startVote(player.getUUID(), System.currentTimeMillis());
+                var result = queue.startVote(player.getUUID(), ctx.getSource().getServer(), System.currentTimeMillis());
                 if (result != PlaybackQueue.VoteResult.STARTED) {
                     ctx.getSource().sendFailure(Component.literal("Cannot start vote: " + result.name()));
                     return 0;
