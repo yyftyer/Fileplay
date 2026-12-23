@@ -38,7 +38,7 @@ public final class Fileplay {
     }
 
     private void onRegisterCommands(RegisterCommandsEvent event) {
-        FileplayCommands.register(event.getDispatcher(), () -> library, queue);
+        FileplayCommands.register(event.getDispatcher(), () -> library, () -> queue);
     }
 
     private void onServerTick(ServerTickEvent.Post event) {
