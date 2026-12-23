@@ -19,7 +19,27 @@ neoForge {
 }
 
 repositories { mavenCentral() }
-dependencies { }
+dependencies {
+    // Pure-Java JavaSound codecs. NeoForge Jar-in-Jar embeds them in the distributable mod.
+    jarJar(implementation("com.tianscar.javasound:javasound-mp3:1.9.8")) {
+        version { strictly '[1.9.8,1.10.0)'; prefer '1.9.8' }
+    }
+    jarJar(implementation("com.tianscar.javasound:javasound-flac:1.4.1")) {
+        version { strictly '[1.4.1,1.5.0)'; prefer '1.4.1' }
+    }
+    jarJar(implementation("com.tianscar.javasound:javasound-vorbis:2.1.0")) {
+        version { strictly '[2.1.0,2.2.0)'; prefer '2.1.0' }
+    }
+    jarJar(implementation("com.tianscar.javasound:javasound-aac:0.9.8")) {
+        version { strictly '[0.9.8,1.0.0)'; prefer '0.9.8' }
+    }
+
+    // NeoForge <= 1.21.8 needs non-mod libraries on the development run classpath explicitly.
+    additionalRuntimeClasspath("com.tianscar.javasound:javasound-mp3:1.9.8")
+    additionalRuntimeClasspath("com.tianscar.javasound:javasound-flac:1.4.1")
+    additionalRuntimeClasspath("com.tianscar.javasound:javasound-vorbis:2.1.0")
+    additionalRuntimeClasspath("com.tianscar.javasound:javasound-aac:0.9.8")
+}
 
 tasks.named('processResources') {
     def replaceProperties = [minecraft_version: minecraft_version, minecraft_version_range: minecraft_version_range, neo_version: neo_version, loader_version_range: loader_version_range, mod_id: mod_id, mod_name: mod_name, mod_license: mod_license, mod_version: mod_version, mod_authors: mod_authors, mod_description: mod_description]
