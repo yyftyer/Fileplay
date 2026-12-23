@@ -123,6 +123,8 @@ public final class NetworkPayloads {
                         if (index + 1 < total) TimeUnit.MILLISECONDS.sleep(1);
                     }
                 }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             } catch (IOException | RuntimeException e) {
                 Fileplay.LOGGER.warn("Fileplay audio transfer failed for {}", selected.fileName(), e);
             } finally {
