@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/** Client-side verified cache and synchronized playback handoff. */
+/** Client-side verified cache. Audio is not decoded or played by this milestone yet. */
 public final class ClientAudioCache {
     private static final Pattern SHA256 = Pattern.compile("[a-f0-9]{64}");
     private static final Map<String, Transfer> TRANSFERS = new HashMap<>();
