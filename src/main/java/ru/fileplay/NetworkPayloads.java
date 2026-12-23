@@ -1,0 +1,131 @@
+package ru.fileplay;
+
+import io.netty.handler.codec.DecoderException;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
+
+/** Small, bounded packets for transferring a single server-approved audio file. */
+public final class NetworkPayloads {
+    public static final int CHUNK_BYTES = 24 * 1024;
+    private static final long MAX_TRACK_BYTES = 256L * 1024L * 1024L;
+    private static final long REQUEST_COOLDOWN_MS = 2_000L;
+    private static final Pattern SHA256 = Pattern.compile("[a-f0-9]{64}");
+    private static final Set<UUID> ACTIVE_TRANSFERS = ConcurrentHashMap.newKeySet();
+    private static final ConcurrentHashMap<UUID, Long> LAST_REQUEST = new ConcurrentHashMap<>();
+
+    private NetworkPayloads() {}
+
+    public record RequestTrack(String hash) implements CustomPacketPayload {
+        public static final Type<RequestTrack> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "request_track"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestTrack> CODEC = StreamCodec.of(
+                (buf, value) -> buf.writeUtf(value.hash(), 64),
+                buf -> new RequestTrack(buf.readUtf(64))
+        );
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    public record TrackChunk(String hash, int index, int totalChunks, long totalBytes, byte[] data)
+            implements CustomPacketPayload {
+        public static final Type<TrackChunk> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "track_chunk"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, TrackChunk> CODEC = StreamCodec.of(
+                (buf, value) -> {
+                    buf.writeUtf(value.hash(), 64);
+                    buf.writeVarInt(value.index());
+                    buf.writeVarInt(value.totalChunks());
+                    buf.writeVarLong(value.totalBytes());
+                    buf.writeVarInt(value.data().length);
+                    buf.writeBytes(value.data());
+                },
+                buf -> {
+                    String hash = buf.readUtf(64);
+                    int index = buf.readVarInt();
+                    int total = buf.readVarInt();
+                    long totalBytes = buf.readVarLong();
+                    int length = buf.readVarInt();
+                    if (length < 0 || length > CHUNK_BYTES || index < 0 || total < 1 ||
+                            index >= total || totalBytes < 1 || totalBytes > MAX_TRACK_BYTES)
+                        throw new DecoderException("Invalid Fileplay audio chunk metadata");
+                    byte[] data = new byte[length];
+                    buf.readBytes(data);
+                    return new TrackChunk(hash, index, total, totalBytes, data);
+                }
+        );
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    public static void register(RegisterPayloadHandlersEvent event) {
+        var registrar = event.registrar("1");
+        registrar.playToServer(RequestTrack.TYPE, RequestTrack.CODEC, NetworkPayloads::handleRequest);
+        registrar.playToClient(TrackChunk.TYPE, TrackChunk.CODEC, (payload, context) ->
+                net.neoforged.fml.util.DistExecutor.unsafeRunWhenOn(
+                        net.neoforged.api.distmarker.Dist.CLIENT,
+                        () -> () -> ClientAudioCache.accept(payload)));
+    }
+
+    private static void handleRequest(RequestTrack request, IPayloadContext context) {
+        if (!(context.player() instanceof ServerPlayer player)) return;
+        if (!SHA256.matcher(request.hash()).matches()) return;
+
+        long now = System.currentTimeMillis();
+        Long previous = LAST_REQUEST.put(player.getUUID(), now);
+        if (previous != null && now - previous < REQUEST_COOLDOWN_MS) return;
+        if (!ACTIVE_TRANSFERS.add(player.getUUID())) return;
+
+        MusicLibrary library = Fileplay.getLibrary();
+        if (library == null) {
+            ACTIVE_TRANSFERS.remove(player.getUUID());
+            return;
+        }
+        var track = library.find(request.hash());
+        if (track.isEmpty()) {
+            ACTIVE_TRANSFERS.remove(player.getUUID());
+            return;
+        }
+
+        var selected = track.get();
+        CompletableFuture.runAsync(() -> {
+            try {
+                long size = Files.size(selected.path());
+                if (size < 1 || size > MAX_TRACK_BYTES) {
+                    Fileplay.LOGGER.warn("Rejected Fileplay transfer for {} ({} bytes)", selected.fileName(), size);
+                    return;
+                }
+                int total = (int) ((size + CHUNK_BYTES - 1) / CHUNK_BYTES);
+                try (InputStream input = Files.newInputStream(selected.path())) {
+                    byte[] buffer = new byte[CHUNK_BYTES];
+                    for (int index = 0; index < total; index++) {
+                        int wanted = (int) Math.min(CHUNK_BYTES, size - (long) index * CHUNK_BYTES);
+                        int offset = 0;
+                        while (offset < wanted) {
+                            int read = input.read(buffer, offset, wanted - offset);
+                            if (read < 0) throw new IOException("Audio file changed during transfer");
+                            offset += read;
+                        }
+                        byte[] data = java.util.Arrays.copyOf(buffer, wanted);
+                        PacketDistributor.sendToPlayer(player, new TrackChunk(selected.sha256(), index, total, size, data));
+                    }
+                }
+            } catch (IOException | RuntimeException e) {
+                Fileplay.LOGGER.warn("Fileplay audio transfer failed for {}", selected.fileName(), e);
+            } finally {
+                ACTIVE_TRANSFERS.remove(player.getUUID());
+            }
+        });
+    }
+}
