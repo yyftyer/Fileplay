@@ -38,25 +38,41 @@ public final class PlaybackQueue {
         return Optional.ofNullable(current);
     }
 
-    public synchronized VoteResult startVote(UUID initiator, long now) {
+    public synchronized VoteResult startVote(UUID initiator, MinecraftServer server, long now) {
         if (current == null) return VoteResult.NO_TRACK;
         if (vote != null && vote.playbackId == playbackId && now < vote.expiresAt) return VoteResult.ALREADY_ACTIVE;
-        vote = new Vote(playbackId, now + 30_000L);
+        Set<UUID> electorate = new HashSet<>();
+        server.getPlayerList().getPlayers().forEach(player -> electorate.add(player.getUUID()));
+        if (!electorate.contains(initiator)) return VoteResult.NOT_ONLINE;
+        vote = new Vote(playbackId, now + 30_000L, electorate);
         vote.yes.add(initiator);
+        if (hasVotePassed(server)) { vote = null; return VoteResult.PASSED; }
         return VoteResult.STARTED;
     }
 
     public synchronized VoteResult castVote(UUID player, boolean yes, MinecraftServer server, long now) {
         if (current == null || vote == null || vote.playbackId != playbackId) return VoteResult.NO_VOTE;
         if (now >= vote.expiresAt) { vote = null; return VoteResult.EXPIRED; }
-        if (server.getPlayerList().getPlayer(player) == null) return VoteResult.NOT_ONLINE;
-        vote.yes.remove(player);
-        vote.no.remove(player);
+        if (!vote.electorate.contains(player) || server.getPlayerList().getPlayer(player) == null)
+            return VoteResult.NOT_ONLINE;
+        if (vote.yes.contains(player) || vote.no.contains(player)) return VoteResult.ALREADY_VOTED;
         (yes ? vote.yes : vote.no).add(player);
-        int eligible = server.getPlayerList().getPlayers().size();
-        int required = Math.max(1, (int)Math.ceil(eligible * 0.60));
-        if (vote.yes.size() >= required) { vote = null; return VoteResult.PASSED; }
+        if (hasVotePassed(server)) { vote = null; return VoteResult.PASSED; }
         return VoteResult.RECORDED;
+    }
+
+    private boolean hasVotePassed(MinecraftServer server) {
+        if (vote == null) return false;
+        int eligibleOnline = 0;
+        int yesOnline = 0;
+        for (UUID id : vote.electorate) {
+            if (server.getPlayerList().getPlayer(id) != null) {
+                eligibleOnline++;
+                if (vote.yes.contains(id)) yesOnline++;
+            }
+        }
+        int required = Math.max(1, (int)Math.ceil(eligibleOnline * 0.60));
+        return eligibleOnline > 0 && yesOnline >= required;
     }
 
     public synchronized boolean expireVote(long now) {
@@ -110,12 +126,17 @@ public final class PlaybackQueue {
                 UUID.fromString(json.get("requesterId").getAsString()), json.get("requesterName").getAsString());
     }
 
-    public enum VoteResult { STARTED, ALREADY_ACTIVE, NO_TRACK, NO_VOTE, EXPIRED, NOT_ONLINE, RECORDED, PASSED }
+    public enum VoteResult { STARTED, ALREADY_ACTIVE, ALREADY_VOTED, NO_TRACK, NO_VOTE, EXPIRED, NOT_ONLINE, RECORDED, PASSED }
     public record QueuedTrack(String trackId, String title, UUID requesterId, String requesterName) { }
 
     private static final class Vote {
         final long playbackId, expiresAt;
+        final Set<UUID> electorate;
         final Set<UUID> yes = new HashSet<>(), no = new HashSet<>();
-        Vote(long playbackId, long expiresAt) { this.playbackId = playbackId; this.expiresAt = expiresAt; }
+        Vote(long playbackId, long expiresAt, Set<UUID> electorate) {
+            this.playbackId = playbackId;
+            this.expiresAt = expiresAt;
+            this.electorate = Set.copyOf(electorate);
+        }
     }
 }
