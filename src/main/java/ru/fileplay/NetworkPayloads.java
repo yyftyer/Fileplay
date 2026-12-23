@@ -30,7 +30,7 @@ public final class NetworkPayloads {
     private static final long REQUEST_COOLDOWN_MS = 2_000L;
     private static final Pattern SHA256 = Pattern.compile("[a-f0-9]{64}");
     private static final Set<UUID> ACTIVE_TRANSFERS = ConcurrentHashMap.newKeySet();
-    private static final ConcurrentHashMap<UUID, Long> LAST_REQUEST = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID, RequestStamp> LAST_REQUEST = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<UUID, Long> LAST_CATALOG_REQUEST = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<UUID, Long> LAST_ENQUEUE_REQUEST = new ConcurrentHashMap<>();
 
@@ -178,7 +178,6 @@ public final class NetworkPayloads {
     }
 
     public static void playerLoggedOut(UUID playerId) {
-        ACTIVE_TRANSFERS.remove(playerId);
         LAST_REQUEST.remove(playerId);
         LAST_CATALOG_REQUEST.remove(playerId);
         LAST_ENQUEUE_REQUEST.remove(playerId);
@@ -246,22 +245,28 @@ public final class NetworkPayloads {
     }
 
     private static void handleRequest(RequestTrack request, IPayloadContext context) {
-        if (!(context.player() instanceof ServerPlayer player)) return;
-        if (!SHA256.matcher(request.hash()).matches()) return;
+        if (!(context.player() instanceof ServerPlayer player) || !SHA256.matcher(request.hash()).matches()) return;
+        context.enqueueWork(() -> beginTransfer(player, request.hash()));
+    }
 
+    private static void beginTransfer(ServerPlayer player, String hash) {
+        UUID playerId = player.getUUID();
+        if (ACTIVE_TRANSFERS.contains(playerId)) return;
         long now = System.currentTimeMillis();
-        Long previous = LAST_REQUEST.put(player.getUUID(), now);
-        if (previous != null && now - previous < REQUEST_COOLDOWN_MS) return;
-        if (!ACTIVE_TRANSFERS.add(player.getUUID())) return;
+        RequestStamp previous = LAST_REQUEST.get(playerId);
+        if (previous != null && previous.hash().equals(hash) &&
+                now - previous.timestamp() < REQUEST_COOLDOWN_MS) return;
+        if (!ACTIVE_TRANSFERS.add(playerId)) return;
+        LAST_REQUEST.put(playerId, new RequestStamp(hash, now));
 
         MusicLibrary library = Fileplay.getLibrary();
         if (library == null) {
-            ACTIVE_TRANSFERS.remove(player.getUUID());
+            ACTIVE_TRANSFERS.remove(playerId);
             return;
         }
-        var track = library.find(request.hash());
+        var track = library.find(hash);
         if (track.isEmpty()) {
-            ACTIVE_TRANSFERS.remove(player.getUUID());
+            ACTIVE_TRANSFERS.remove(playerId);
             return;
         }
 
@@ -286,7 +291,6 @@ public final class NetworkPayloads {
                         }
                         byte[] data = java.util.Arrays.copyOf(buffer, wanted);
                         PacketDistributor.sendToPlayer(player, new TrackChunk(selected.sha256(), index, total, size, data));
-                        // Keep the connection's outbound queue bounded for large music files.
                         if (index + 1 < total) TimeUnit.MILLISECONDS.sleep(1);
                     }
                 }
@@ -295,8 +299,8 @@ public final class NetworkPayloads {
             } catch (IOException | RuntimeException e) {
                 Fileplay.LOGGER.warn("Fileplay audio transfer failed for {}", selected.fileName(), e);
             } finally {
-                ACTIVE_TRANSFERS.remove(player.getUUID());
+                ACTIVE_TRANSFERS.remove(playerId);
             }
         });
     }
-}
+}}
