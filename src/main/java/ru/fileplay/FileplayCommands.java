@@ -63,6 +63,12 @@ public final class FileplayCommands {
                 if (queue == null) return 0;
                 ServerPlayer player = ctx.getSource().getPlayerOrException();
                 var result = queue.startVote(player.getUUID(), ctx.getSource().getServer(), System.currentTimeMillis());
+                if (result == PlaybackQueue.VoteResult.PASSED) {
+                    var next = queue.skip();
+                    ctx.getSource().getServer().getPlayerList().broadcastSystemMessage(
+                        Component.literal("[Fileplay] Vote passed immediately. Next: " + next.map(PlaybackQueue.QueuedTrack::title).orElse("queue empty")), false);
+                    return 1;
+                }
                 if (result != PlaybackQueue.VoteResult.STARTED) {
                     ctx.getSource().sendFailure(Component.literal("Cannot start vote: " + result.name()));
                     return 0;
