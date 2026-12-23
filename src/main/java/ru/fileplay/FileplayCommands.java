@@ -75,8 +75,6 @@ public final class FileplayCommands {
                 .then(Commands.literal("yes").executes(ctx -> castVote(ctx.getSource(), queueSupplier, true)))
                 .then(Commands.literal("no").executes(ctx -> castVote(ctx.getSource(), queueSupplier, false))))
         );
-    }
-
 
         dispatcher.register(Commands.literal("fileplay")
             .then(Commands.literal("playlist")
@@ -127,6 +125,7 @@ public final class FileplayCommands {
                         return ok ? 1 : 0;
                     }))))
             ));
+    }
 
     private static int castVote(CommandSourceStack source, Supplier<PlaybackQueue> queueSupplier, boolean yes)
             throws com.mojang.brigadier.exceptions.CommandSyntaxException {
