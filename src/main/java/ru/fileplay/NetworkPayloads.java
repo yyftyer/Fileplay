@@ -6,7 +6,6 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.MinecraftServer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
@@ -79,34 +78,6 @@ public final class NetworkPayloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public record PlaybackState(String hash, String title, String requesterId, String requesterName,
-                                long playbackId, long positionTicks, boolean paused) implements CustomPacketPayload {
-        public static final Type<PlaybackState> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "playback_state"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, PlaybackState> CODEC = StreamCodec.of(
-                (buf, value) -> {
-                    buf.writeUtf(value.hash(), 64);
-                    buf.writeUtf(value.title(), 256);
-                    buf.writeUtf(value.requesterId(), 36);
-                    buf.writeUtf(value.requesterName(), 64);
-                    buf.writeVarLong(value.playbackId());
-                    buf.writeVarLong(value.positionTicks());
-                    buf.writeBoolean(value.paused());
-                },
-                buf -> {
-                    String hash = buf.readUtf(64);
-                    String title = buf.readUtf(256);
-                    String requesterId = buf.readUtf(36);
-                    String requesterName = buf.readUtf(64);
-                    long playbackId = buf.readVarLong();
-                    long positionTicks = buf.readVarLong();
-                    boolean paused = buf.readBoolean();
-                    if ((!hash.isEmpty() && !SHA256.matcher(hash).matches()) || playbackId < 0 || positionTicks < 0)
-                        throw new DecoderException("Invalid Fileplay playback state");
-                    return new PlaybackState(hash, title, requesterId, requesterName, playbackId, positionTicks, paused);
-                });
-        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
-    }
-
     public record RequestTrack(String hash) implements CustomPacketPayload {
         public static final Type<RequestTrack> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "request_track"));
         public static final StreamCodec<RegistryFriendlyByteBuf, RequestTrack> CODEC = StreamCodec.of(
@@ -153,37 +124,10 @@ public final class NetworkPayloads {
             if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT)
                 context.enqueueWork(() -> ClientAudioCache.acceptCatalog(payload.tracks()));
         });
-        registrar.playToClient(PlaybackState.TYPE, PlaybackState.CODEC, (payload, context) -> {
-            if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT)
-                context.enqueueWork(() -> ClientAudioCache.acceptPlaybackState(payload));
-        });
         registrar.playToClient(TrackChunk.TYPE, TrackChunk.CODEC, (payload, context) -> {
             if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT)
                 java.util.concurrent.CompletableFuture.runAsync(() -> ClientAudioCache.accept(payload));
         });
-    }
-
-    public static void broadcastPlaybackState(MinecraftServer server) {
-        PlaybackState state = createPlaybackState(server);
-        for (ServerPlayer player : server.getPlayerList().getPlayers())
-            PacketDistributor.sendToPlayer(player, state);
-    }
-
-    public static void sendPlaybackState(ServerPlayer player, MinecraftServer server) {
-        PacketDistributor.sendToPlayer(player, createPlaybackState(server));
-    }
-
-    private static PlaybackState createPlaybackState(MinecraftServer server) {
-        PlaybackQueue queue = Fileplay.getQueue();
-        MusicLibrary library = Fileplay.getLibrary();
-        if (queue == null || library == null) return new PlaybackState("", "", "", "", 0L, 0L, true);
-        var current = queue.current();
-        if (current.isEmpty()) return new PlaybackState("", "", "", "", queue.playbackId(), 0L, true);
-        var track = library.find(current.get().trackId());
-        if (track.isEmpty()) return new PlaybackState("", "", "", "", queue.playbackId(), 0L, true);
-        long gameTime = server.overworld().getGameTime();
-        return new PlaybackState(track.get().sha256(), current.get().title(), current.get().requesterId().toString(),
-                current.get().requesterName(), queue.playbackId(), queue.positionTicks(gameTime), queue.paused());
     }
 
     private static void handleCatalogRequest(RequestCatalog request, IPayloadContext context) {

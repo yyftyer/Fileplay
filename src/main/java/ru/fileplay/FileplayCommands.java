@@ -32,8 +32,9 @@ public final class FileplayCommands {
                 var track = lib.find(id);
                 if (track.isEmpty()) { ctx.getSource().sendFailure(Component.literal("Unknown track ID. Use /fileplay list.")); return 0; }
                 ServerPlayer player = ctx.getSource().getPlayerOrException();
+                boolean wasIdle = queue.current().isEmpty();
                 var item = queue.enqueue(track.get(), player.getUUID(), player.getGameProfile().getName());
-                boolean becameCurrent = queue.current().filter(item::equals).isPresent();
+                boolean becameCurrent = wasIdle;
                 if (becameCurrent) {
                     queue.startPlayback(ctx.getSource().getServer().overworld().getGameTime());
                     NetworkPayloads.broadcastPlaybackState(ctx.getSource().getServer());
@@ -86,14 +87,14 @@ public final class FileplayCommands {
                     Component.literal("[Fileplay] Vote skip started by " + player.getGameProfile().getName() + ". Use /fileplay vote yes|no (30 seconds)."), false);
                 return 1;
             }))
-            .then(Commands.literal("pause").executes(ctx -> {
+            .then(Commands.literal("pause").requires(source -> source.hasPermission(2)).executes(ctx -> {
                 PlaybackQueue queue = queueSupplier.get();
                 if (queue == null) return 0;
                 queue.pause(ctx.getSource().getServer().overworld().getGameTime());
                 NetworkPayloads.broadcastPlaybackState(ctx.getSource().getServer());
                 return 1;
             }))
-            .then(Commands.literal("resume").executes(ctx -> {
+            .then(Commands.literal("resume").requires(source -> source.hasPermission(2)).executes(ctx -> {
                 PlaybackQueue queue = queueSupplier.get();
                 if (queue == null) return 0;
                 queue.resume(ctx.getSource().getServer().overworld().getGameTime());

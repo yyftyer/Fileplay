@@ -23,20 +23,18 @@ public final class ClientAudioPlayer {
 
     private ClientAudioPlayer() {}
 
-    public static synchronized void play(Path file) { play(file, 0L); }
-
-    public static synchronized void play(Path file, long startOffsetMillis) {
+    public static synchronized void play(Path file) {
         stop();
         stopRequested = false;
         paused = false;
         status = "Загрузка аудио...";
-        Thread worker = new Thread(() -> playWorker(file, Math.max(0L, startOffsetMillis)), "Fileplay-Audio-Output");
+        Thread worker = new Thread(() -> playWorker(file), "Fileplay-Audio-Output");
         worker.setDaemon(true);
         playbackThread = worker;
         worker.start();
     }
 
-    private static void playWorker(Path file, long startOffsetMillis) {
+    private static void playWorker(Path file) {
         SourceDataLine line = null;
         try (AudioInputStream encoded = AudioSystem.getAudioInputStream(file.toFile())) {
             AudioFormat source = encoded.getFormat();
@@ -56,20 +54,6 @@ public final class ClientAudioPlayer {
 
             try (AudioInputStream pcm = decoded == encoded ? null : decoded) {
                 AudioInputStream stream = decoded;
-                if (startOffsetMillis > 0L) {
-                    long framesToSkip = (long) (startOffsetMillis * sampleRate / 1000.0);
-                    long bytesToSkip = framesToSkip * pcmFormat.getFrameSize();
-                    byte[] skipBuffer = new byte[8192];
-                    while (bytesToSkip > 0L && !stopRequested) {
-                        long skipped = stream.skip(bytesToSkip);
-                        if (skipped <= 0L) {
-                            int read = stream.read(skipBuffer, 0, (int) Math.min(skipBuffer.length, bytesToSkip));
-                            if (read < 0) break;
-                            skipped = read;
-                        }
-                        bytesToSkip -= skipped;
-                    }
-                }
                 DataLine.Info info = new DataLine.Info(SourceDataLine.class, pcmFormat);
                 line = (SourceDataLine) AudioSystem.getLine(info);
                 line.open(pcmFormat, 64 * 1024);

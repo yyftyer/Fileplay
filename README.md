@@ -4,27 +4,39 @@ Server-synchronized music player for Minecraft 1.21.1 / NeoForge 21.1.x / Java 2
 
 ## Current development status
 
-This is an early development build, **not yet a playable music release**.
+Fileplay now has a client catalog screen, a JavaSound playback engine, bounded audio transfer/cache, and a server-authoritative playback-state protocol. The CI build succeeds and the packaged JAR contains the MP3, FLAC, Vorbis, AAC/MP4 decoder libraries and their runtime dependencies.
 
-Implemented:
-- Creates `fileplaymusik/` in the server root and indexes OGG, MP3, WAV, FLAC, M4A and AAC files.
-- Watches the library directory for file additions, changes and deletions.
-- Uses SHA-256 content IDs; unique short ID prefixes are accepted by commands.
-- Server-owned queue with JSON persistence across restarts.
-- Personal playlists stored in `fileplaymusik/playlists.json`, owned by player UUID.
-- Admin-only `/fileplay skip`.
-- 30-second vote skip with a fixed electorate snapshot, one vote per player, and a 60% threshold among electorate members still online.
-- Registered NeoForge 1.21.1 custom payloads for requesting an audio file and receiving bounded 24 KiB chunks.
-- Server-side request cooldown and one active transfer per player; client-side cache assembles chunks and verifies SHA-256 before finalizing the file.
+**This is still a development build, not a fully validated release.** It has not yet been smoke-tested in a real dedicated server plus multiple Minecraft clients. In particular, audio-device output and each codec need in-game testing.
 
-## Commands currently available
+## Server library
 
-- `/fileplay list` — list indexed audio files and short IDs.
+- On first server startup, Fileplay creates `fileplaymusik/` beside `mods`, `config` and `world`.
+- Supported library extensions are OGG, MP3, WAV, FLAC, M4A and AAC.
+- The directory watcher indexes additions and changes without a server restart.
+- Tracks use SHA-256 content IDs; unique short prefixes work in server commands.
+- The server sends only catalog metadata in the catalog response. Audio is sent separately in bounded 24 KiB chunks, capped at 256 MiB per track.
+- Clients assemble downloads in a cache and verify SHA-256 before making a file playable.
+
+## Shared playback and queue
+
+- The server owns the current track and queue.
+- Adding the first track starts it for connected clients; later players joining receive the current track and elapsed position.
+- Pause/resume and operator skip broadcast updated playback state.
+- The queue is persisted in `fileplaymusik/queue.json`.
+- Each queue entry keeps the requester UUID and display name; requester disconnects do not delete queued entries.
+
+## Commands
+
+Server commands:
+
+- `/fileplay list` — list indexed files and short IDs.
 - `/fileplay add <trackId>` — add a track to the shared queue.
 - `/fileplay queue` — show current and queued tracks.
-- `/fileplay skip` — skip (permission level 2 / operator).
-- `/fileplay voteskip` — start a vote to skip the current track.
-- `/fileplay vote yes|no` — cast your vote once.
+- `/fileplay pause` — pause shared playback (operator).
+- `/fileplay resume` — resume shared playback (operator).
+- `/fileplay skip` — skip (operator).
+- `/fileplay voteskip` — start a 30-second vote.
+- `/fileplay vote yes|no` — cast one vote per player.
 - `/fileplay playlist create "name"`
 - `/fileplay playlist delete "name"`
 - `/fileplay playlist list`
@@ -32,6 +44,26 @@ Implemented:
 - `/fileplay playlist remove "name" <trackId>`
 - `/fileplay playlist play "name"` — enqueue available tracks from your playlist.
 
-## Not implemented yet
+Client commands:
 
-A user-facing GUI/catalog request flow, actual audio decoding and local playback, synchronized playback state, seeking, per-player volume/mute controls, and automatic advance on track completion are still outstanding. The transfer/cache protocol is implemented but not yet connected to a complete in-game playback workflow. Do not install this milestone expecting music playback.
+- `/fileplayclient open` — open the catalog browser.
+- `/fileplayclient catalog` — request the catalog.
+- `/fileplayclient list` — print the received catalog.
+- `/fileplayclient fetch <sha256>` — request a specific track file.
+
+## Playlists and voting
+
+- Playlists are stored server-side in `fileplaymusik/playlists.json` and owned by player UUID.
+- The vote electorate is snapshotted when a vote starts. Only those players who remain online count toward the 60% threshold; each can vote once.
+- A vote is tied to the current playback ID and expires after 30 seconds.
+
+## Remaining work before release
+
+- Automatic next-track advance when a track finishes.
+- Seeking and progress controls.
+- Per-requester local volume/mute controls.
+- Better transfer retry/acknowledgement handling and disconnect cleanup.
+- Full real-world runtime testing with a dedicated server and at least two clients, including OGG/MP3/WAV/FLAC/M4A/AAC sample files.
+- Verify mod startup and audio output on both Windows and Linux.
+
+The current catalog screen shows a first page of tracks; pagination/scrolling is not implemented yet.
