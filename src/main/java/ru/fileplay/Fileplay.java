@@ -16,6 +16,7 @@ public final class Fileplay {
     public static final Logger LOGGER = LogUtils.getLogger();
     private static MusicLibrary library;
     private static PlaybackQueue queue;
+    private static PlayerPlaylists playlists;
 
     public Fileplay(IEventBus modBus) {
         NeoForge.EVENT_BUS.addListener(this::onServerStarted);
@@ -29,16 +30,18 @@ public final class Fileplay {
         library = new MusicLibrary(event.getServer().getServerDirectory());
         library.start();
         queue = new PlaybackQueue(library.getDirectory().resolve("queue.json"));
+        playlists = new PlayerPlaylists(library.getDirectory().resolve("playlists.json"));
         LOGGER.info("Fileplay music library: {}", library.getDirectory());
     }
 
     private void onServerStopping(ServerStoppingEvent event) {
         if (library != null) { library.close(); library = null; }
         queue = null;
+        playlists = null;
     }
 
     private void onRegisterCommands(RegisterCommandsEvent event) {
-        FileplayCommands.register(event.getDispatcher(), () -> library, () -> queue);
+        FileplayCommands.register(event.getDispatcher(), () -> library, () -> queue, () -> playlists);
     }
 
     private void onServerTick(ServerTickEvent.Post event) {
@@ -50,4 +53,5 @@ public final class Fileplay {
 
     public static MusicLibrary getLibrary() { return library; }
     public static PlaybackQueue getQueue() { return queue; }
+    public static PlayerPlaylists getPlaylists() { return playlists; }
 }
