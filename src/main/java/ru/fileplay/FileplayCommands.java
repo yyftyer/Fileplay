@@ -33,7 +33,12 @@ public final class FileplayCommands {
                 if (track.isEmpty()) { ctx.getSource().sendFailure(Component.literal("Unknown track ID. Use /fileplay list.")); return 0; }
                 ServerPlayer player = ctx.getSource().getPlayerOrException();
                 var item = queue.enqueue(track.get(), player.getUUID(), player.getGameProfile().getName());
-                String state = queue.current().filter(item::equals).isPresent() ? "Selected as current" : "Added to queue";
+                boolean becameCurrent = queue.current().filter(item::equals).isPresent();
+                if (becameCurrent) {
+                    queue.startPlayback(ctx.getSource().getServer().overworld().getGameTime());
+                    NetworkPayloads.broadcastPlaybackState(ctx.getSource().getServer());
+                }
+                String state = becameCurrent ? "Selected as current" : "Added to queue";
                 ctx.getSource().getServer().getPlayerList().broadcastSystemMessage(
                     Component.literal("[Fileplay] " + state + ": " + item.title() + " (by " + item.requesterName() + ")"), false);
                 return 1;
@@ -54,6 +59,8 @@ public final class FileplayCommands {
                 PlaybackQueue queue = queueSupplier.get();
                 if (queue == null) return 0;
                 var next = queue.skip();
+                if (next.isPresent()) queue.startPlayback(ctx.getSource().getServer().overworld().getGameTime());
+                NetworkPayloads.broadcastPlaybackState(ctx.getSource().getServer());
                 ctx.getSource().getServer().getPlayerList().broadcastSystemMessage(
                     Component.literal("[Fileplay] Skipped. Next: " + next.map(PlaybackQueue.QueuedTrack::title).orElse("queue empty")), false);
                 return 1;
@@ -65,6 +72,8 @@ public final class FileplayCommands {
                 var result = queue.startVote(player.getUUID(), ctx.getSource().getServer(), System.currentTimeMillis());
                 if (result == PlaybackQueue.VoteResult.PASSED) {
                     var next = queue.skip();
+                    if (next.isPresent()) queue.startPlayback(ctx.getSource().getServer().overworld().getGameTime());
+                    NetworkPayloads.broadcastPlaybackState(ctx.getSource().getServer());
                     ctx.getSource().getServer().getPlayerList().broadcastSystemMessage(
                         Component.literal("[Fileplay] Vote passed immediately. Next: " + next.map(PlaybackQueue.QueuedTrack::title).orElse("queue empty")), false);
                     return 1;
@@ -75,6 +84,20 @@ public final class FileplayCommands {
                 }
                 ctx.getSource().getServer().getPlayerList().broadcastSystemMessage(
                     Component.literal("[Fileplay] Vote skip started by " + player.getGameProfile().getName() + ". Use /fileplay vote yes|no (30 seconds)."), false);
+                return 1;
+            }))
+            .then(Commands.literal("pause").executes(ctx -> {
+                PlaybackQueue queue = queueSupplier.get();
+                if (queue == null) return 0;
+                queue.pause(ctx.getSource().getServer().overworld().getGameTime());
+                NetworkPayloads.broadcastPlaybackState(ctx.getSource().getServer());
+                return 1;
+            }))
+            .then(Commands.literal("resume").executes(ctx -> {
+                PlaybackQueue queue = queueSupplier.get();
+                if (queue == null) return 0;
+                queue.resume(ctx.getSource().getServer().overworld().getGameTime());
+                NetworkPayloads.broadcastPlaybackState(ctx.getSource().getServer());
                 return 1;
             }))
             .then(Commands.literal("vote")
@@ -120,6 +143,7 @@ public final class FileplayCommands {
                         ctx.getSource().sendFailure(Component.literal("Playlist not found."));
                         return 0;
                     }
+                    boolean wasIdle = queue.current().isEmpty();
                     int added = 0;
                     for (String id : ids.get()) {
                         var track = lib.find(id);
@@ -127,6 +151,10 @@ public final class FileplayCommands {
                             queue.enqueue(track.get(), player.getUUID(), player.getGameProfile().getName());
                             added++;
                         }
+                    }
+                    if (wasIdle && queue.current().isPresent()) {
+                        queue.startPlayback(ctx.getSource().getServer().overworld().getGameTime());
+                        NetworkPayloads.broadcastPlaybackState(ctx.getSource().getServer());
                     }
                     final int count = added;
                     ctx.getSource().sendSuccess(() -> Component.literal("Queued " + count + " track(s) from playlist."), false);
@@ -164,6 +192,8 @@ public final class FileplayCommands {
         var result = queue.castVote(player.getUUID(), yes, source.getServer(), System.currentTimeMillis());
         if (result == PlaybackQueue.VoteResult.PASSED) {
             var next = queue.skip();
+            if (next.isPresent()) queue.startPlayback(source.getServer().overworld().getGameTime());
+            NetworkPayloads.broadcastPlaybackState(source.getServer());
             source.getServer().getPlayerList().broadcastSystemMessage(
                 Component.literal("[Fileplay] Vote passed. Next: " + next.map(PlaybackQueue.QueuedTrack::title).orElse("queue empty")), false);
             return 1;

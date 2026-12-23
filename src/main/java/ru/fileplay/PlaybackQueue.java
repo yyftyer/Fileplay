@@ -13,6 +13,9 @@ public final class PlaybackQueue {
     private QueuedTrack current;
     private Vote vote;
     private long playbackId;
+    private long positionTicks;
+    private long lastStartedGameTime = -1L;
+    private boolean paused;
 
     public PlaybackQueue(Path persistenceFile) {
         this.persistenceFile = persistenceFile;
@@ -21,7 +24,13 @@ public final class PlaybackQueue {
 
     public synchronized QueuedTrack enqueue(MusicLibrary.Track track, UUID requesterId, String requesterName) {
         QueuedTrack item = new QueuedTrack(track.id(), track.title(), requesterId, requesterName);
-        if (current == null) { current = item; playbackId++; } else queue.addLast(item);
+        if (current == null) {
+            current = item;
+            playbackId++;
+            positionTicks = 0L;
+            lastStartedGameTime = -1L;
+            paused = false;
+        } else queue.addLast(item);
         save();
         return item;
     }
@@ -29,10 +38,37 @@ public final class PlaybackQueue {
     public synchronized Optional<QueuedTrack> current() { return Optional.ofNullable(current); }
     public synchronized List<QueuedTrack> queued() { return List.copyOf(queue); }
     public synchronized long playbackId() { return playbackId; }
+    public synchronized boolean paused() { return paused; }
+    public synchronized long positionTicks(long gameTime) {
+        return positionTicks + (!paused && lastStartedGameTime >= 0L ? Math.max(0L, gameTime - lastStartedGameTime) : 0L);
+    }
+    public synchronized void startPlayback(long gameTime) {
+        if (current == null) return;
+        positionTicks = 0L;
+        lastStartedGameTime = gameTime;
+        paused = false;
+        save();
+    }
+    public synchronized void pause(long gameTime) {
+        if (current == null || paused) return;
+        positionTicks = positionTicks(gameTime);
+        paused = true;
+        lastStartedGameTime = gameTime;
+        save();
+    }
+    public synchronized void resume(long gameTime) {
+        if (current == null || !paused) return;
+        paused = false;
+        lastStartedGameTime = gameTime;
+        save();
+    }
 
     public synchronized Optional<QueuedTrack> skip() {
         current = queue.pollFirst();
         playbackId++;
+        positionTicks = 0L;
+        lastStartedGameTime = -1L;
+        paused = false;
         vote = null;
         save();
         return Optional.ofNullable(current);

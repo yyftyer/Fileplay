@@ -8,6 +8,8 @@ import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
 
 @Mod(Fileplay.MOD_ID)
@@ -24,6 +26,7 @@ public final class Fileplay {
         NeoForge.EVENT_BUS.addListener(this::onServerStopping);
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
+        NeoForge.EVENT_BUS.addListener(this::onPlayerLogin);
         LOGGER.info("Fileplay loaded.");
     }
 
@@ -31,6 +34,7 @@ public final class Fileplay {
         library = new MusicLibrary(event.getServer().getServerDirectory());
         library.start();
         queue = new PlaybackQueue(library.getDirectory().resolve("queue.json"));
+        queue.current().ifPresent(ignored -> queue.startPlayback(event.getServer().overworld().getGameTime()));
         playlists = new PlayerPlaylists(library.getDirectory().resolve("playlists.json"));
         LOGGER.info("Fileplay music library: {}", library.getDirectory());
     }
@@ -43,6 +47,11 @@ public final class Fileplay {
 
     private void onRegisterCommands(RegisterCommandsEvent event) {
         FileplayCommands.register(event.getDispatcher(), () -> library, () -> queue, () -> playlists);
+    }
+
+    private void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player && player.getServer() != null)
+            NetworkPayloads.sendPlaybackState(player, player.getServer());
     }
 
     private void onServerTick(ServerTickEvent.Post event) {

@@ -2,6 +2,7 @@ package ru.fileplay;
 
 import net.minecraft.client.Minecraft;
 import net.neoforged.neoforge.network.PacketDistributor;
+import ru.fileplay.client.ClientAudioPlayer;
 
 import java.io.IOException;
 import java.io.RandomAccessFile;
@@ -18,6 +19,7 @@ public final class ClientAudioCache {
     private static final Pattern SHA256 = Pattern.compile("[a-f0-9]{64}");
     private static final Map<String, Transfer> TRANSFERS = new HashMap<>();
     private static volatile List<NetworkPayloads.TrackInfo> catalog = List.of();
+    private static volatile PendingPlayback pendingPlayback;
 
     private ClientAudioCache() {}
 
@@ -32,6 +34,29 @@ public final class ClientAudioCache {
     public static void acceptCatalog(List<NetworkPayloads.TrackInfo> tracks) {
         catalog = List.copyOf(tracks);
         Fileplay.LOGGER.info("Received Fileplay catalog: {} tracks", catalog.size());
+    }
+
+    public static void acceptPlaybackState(NetworkPayloads.PlaybackState state) {
+        if (state.hash().isEmpty()) {
+            pendingPlayback = null;
+            ClientAudioPlayer.stop();
+            return;
+        }
+        long gameTime = Minecraft.getInstance().level == null ? 0L : Minecraft.getInstance().level.getGameTime();
+        pendingPlayback = new PendingPlayback(state, gameTime);
+        Path cached = cachedFile(state.hash());
+        if (cached != null) startPendingPlayback(cached);
+        else request(state.hash());
+    }
+
+    private static synchronized void startPendingPlayback(Path file) {
+        PendingPlayback pending = pendingPlayback;
+        if (pending == null) return;
+        long now = Minecraft.getInstance().level == null ? pending.receivedAtGameTime : Minecraft.getInstance().level.getGameTime();
+        long ticks = pending.state.positionTicks();
+        if (!pending.state.paused()) ticks += Math.max(0L, now - pending.receivedAtGameTime);
+        ClientAudioPlayer.play(file, ticks * 50L);
+        if (pending.state.paused()) ClientAudioPlayer.pause();
     }
 
     public static void request(String sha256) {
@@ -89,6 +114,8 @@ public final class ClientAudioCache {
                 }
                 TRANSFERS.remove(chunk.hash());
                 Fileplay.LOGGER.info("Cached Fileplay track {}", chunk.hash());
+                PendingPlayback pending = pendingPlayback;
+                if (pending != null && pending.state.hash().equals(chunk.hash())) startPendingPlayback(destination);
             }
         } catch (IOException e) {
             TRANSFERS.remove(chunk.hash());
@@ -113,6 +140,8 @@ public final class ClientAudioCache {
             throw new IllegalStateException(impossible);
         }
     }
+
+    private record PendingPlayback(NetworkPayloads.PlaybackState state, long receivedAtGameTime) { }
 
     private static final class Transfer {
         final Path part;
