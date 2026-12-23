@@ -10,14 +10,29 @@ import java.security.MessageDigest;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
 import java.util.regex.Pattern;
 
 /** Client-side verified cache. Audio is not decoded or played by this milestone yet. */
 public final class ClientAudioCache {
     private static final Pattern SHA256 = Pattern.compile("[a-f0-9]{64}");
     private static final Map<String, Transfer> TRANSFERS = new HashMap<>();
+    private static volatile List<NetworkPayloads.TrackInfo> catalog = List.of();
 
     private ClientAudioCache() {}
+
+    public static void requestCatalog() {
+        PacketDistributor.sendToServer(new NetworkPayloads.RequestCatalog());
+    }
+
+    public static List<NetworkPayloads.TrackInfo> catalog() {
+        return catalog;
+    }
+
+    public static void acceptCatalog(List<NetworkPayloads.TrackInfo> tracks) {
+        catalog = List.copyOf(tracks);
+        Fileplay.LOGGER.info("Received Fileplay catalog: {} tracks", catalog.size());
+    }
 
     public static void request(String sha256) {
         if (sha256 == null || !SHA256.matcher(sha256).matches()) return;
