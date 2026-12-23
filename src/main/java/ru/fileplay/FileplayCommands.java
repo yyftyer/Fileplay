@@ -103,6 +103,29 @@ public final class FileplayCommands {
                     owned.forEach((name, ids) -> ctx.getSource().sendSuccess(() -> Component.literal(name + " (" + ids.size() + " tracks)"), false));
                     return owned.size();
                 }))
+                .then(Commands.literal("play").then(Commands.argument("name", StringArgumentType.string()).executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    PlayerPlaylists store = playlistSupplier.get();
+                    MusicLibrary lib = library.get();
+                    PlaybackQueue queue = queueSupplier.get();
+                    if (store == null || lib == null || queue == null) return 0;
+                    var ids = store.get(player.getUUID(), StringArgumentType.getString(ctx, "name"));
+                    if (ids.isEmpty()) {
+                        ctx.getSource().sendFailure(Component.literal("Playlist not found."));
+                        return 0;
+                    }
+                    int added = 0;
+                    for (String id : ids.get()) {
+                        var track = lib.find(id);
+                        if (track.isPresent()) {
+                            queue.enqueue(track.get(), player.getUUID(), player.getGameProfile().getName());
+                            added++;
+                        }
+                    }
+                    final int count = added;
+                    ctx.getSource().sendSuccess(() -> Component.literal("Queued " + count + " track(s) from playlist."), false);
+                    return added;
+                })))
                 .then(Commands.literal("add").then(Commands.argument("name", StringArgumentType.string())
                     .then(Commands.argument("trackId", StringArgumentType.word()).executes(ctx -> {
                         ServerPlayer player = ctx.getSource().getPlayerOrException();
