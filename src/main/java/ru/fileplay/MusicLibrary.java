@@ -46,7 +46,16 @@ public final class MusicLibrary implements AutoCloseable {
                 .toList();
     }
 
-    public Optional<Track> find(String id) { return Optional.ofNullable(tracks.get(id)); }
+    public Optional<Track> find(String id) {
+        if (id == null || id.isBlank()) return Optional.empty();
+        Track exact = tracks.get(id);
+        if (exact != null) return Optional.of(exact);
+        List<Track> matches = tracks.values().stream()
+                .filter(track -> track.id().startsWith(id))
+                .limit(2)
+                .toList();
+        return matches.size() == 1 ? Optional.of(matches.get(0)) : Optional.empty();
+    }
 
     private void scan() throws IOException {
         try (Stream<Path> files = Files.list(directory)) {
