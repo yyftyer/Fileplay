@@ -30,10 +30,11 @@ public final class NetworkPayloads {
     private static final Pattern SHA256 = Pattern.compile("[a-f0-9]{64}");
     private static final Set<UUID> ACTIVE_TRANSFERS = ConcurrentHashMap.newKeySet();
     private static final ConcurrentHashMap<UUID, Long> LAST_REQUEST = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID, Long> LAST_CATALOG_REQUEST = new ConcurrentHashMap<>();
 
     private NetworkPayloads() {}
 
-    private static final int MAX_CATALOG_TRACKS = 4096;
+    private static final int MAX_CATALOG_TRACKS = 512;
 
     public record RequestCatalog() implements CustomPacketPayload {
         public static final Type<RequestCatalog> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "request_catalog"));
@@ -132,6 +133,9 @@ public final class NetworkPayloads {
     private static void handleCatalogRequest(RequestCatalog request, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer player)) return;
         context.enqueueWork(() -> {
+            long now = System.currentTimeMillis();
+            Long previous = LAST_CATALOG_REQUEST.put(player.getUUID(), now);
+            if (previous != null && now - previous < REQUEST_COOLDOWN_MS) return;
             MusicLibrary library = Fileplay.getLibrary();
             if (library == null) return;
             List<TrackInfo> tracks = library.getTracks().stream().limit(MAX_CATALOG_TRACKS)
