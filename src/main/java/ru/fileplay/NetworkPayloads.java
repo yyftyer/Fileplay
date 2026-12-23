@@ -36,6 +36,8 @@ public final class NetworkPayloads {
 
     private NetworkPayloads() {}
 
+    private record RequestStamp(String hash, long timestamp) { }
+
     private static final int MAX_CATALOG_TRACKS = 512;
 
     public record RequestCatalog() implements CustomPacketPayload {
