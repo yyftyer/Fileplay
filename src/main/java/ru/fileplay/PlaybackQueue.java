@@ -8,7 +8,6 @@ import java.nio.file.*;
 import java.util.*;
 
 public final class PlaybackQueue {
-    private static final int MAX_QUEUED_TRACKS = 500;
     private final Deque<QueuedTrack> queue = new ArrayDeque<>();
     private final Path persistenceFile;
     private QueuedTrack current;
@@ -23,7 +22,7 @@ public final class PlaybackQueue {
         load();
     }
 
-    public synchronized boolean canEnqueue() { return current == null || queue.size() < MAX_QUEUED_TRACKS; }
+    public synchronized boolean canEnqueue() { return current == null || queue.size() < FileplayConfig.maxQueuedTracks(); }
 
     public synchronized QueuedTrack enqueue(MusicLibrary.Track track, UUID requesterId, String requesterName) {
         if (!canEnqueue()) throw new IllegalStateException("Fileplay queue is full");
@@ -111,7 +110,7 @@ public final class PlaybackQueue {
                 if (vote.yes.contains(id)) yesOnline++;
             }
         }
-        int required = Math.max(1, (int)Math.ceil(eligibleOnline * 0.60));
+        int required = Math.max(1, (int)Math.ceil(eligibleOnline * FileplayConfig.voteSkipThreshold()));
         return eligibleOnline > 0 && yesOnline >= required;
     }
 

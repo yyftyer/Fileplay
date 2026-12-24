@@ -53,6 +53,16 @@ Client commands:
 
 The catalog screen also has a **В очередь** action; the server validates each request and rate-limits it per player.
 
+## Server configuration
+
+On first startup Fileplay creates `config/fileplay-server.properties`:
+
+- `vote-skip-threshold=0.60` — required share of the snapshotted online electorate (allowed range 0.50–1.00).
+- `chat-notifications=true` — enable or disable global Fileplay chat announcements.
+- `max-queued-tracks=500` — maximum waiting tracks (allowed range 1–5000).
+
+Changes apply after restarting the server.
+
 ## Playlists and voting
 
 - Playlists are stored server-side in `fileplaymusik/playlists.json` and owned by player UUID.

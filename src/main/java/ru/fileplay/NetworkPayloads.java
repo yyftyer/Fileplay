@@ -225,9 +225,9 @@ public final class NetworkPayloads {
                 queue.startPlayback(player.getServer().overworld().getGameTime());
                 broadcastPlaybackState(player.getServer());
             }
-            player.getServer().getPlayerList().broadcastSystemMessage(
+            Fileplay.broadcast(player.getServer(),
                     net.minecraft.network.chat.Component.literal("[Fileplay] " + track.get().title() +
-                            " added to queue by " + player.getGameProfile().getName() + "."), false);
+                            " added to queue by " + player.getGameProfile().getName() + "."));
         });
     }
 

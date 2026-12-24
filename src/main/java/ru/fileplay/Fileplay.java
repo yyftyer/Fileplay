@@ -10,6 +10,8 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.network.chat.Component;
 import org.slf4j.Logger;
 
 @Mod(Fileplay.MOD_ID)
@@ -32,6 +34,7 @@ public final class Fileplay {
     }
 
     private void onServerStarted(ServerStartedEvent event) {
+        FileplayConfig.load();
         library = new MusicLibrary(event.getServer().getServerDirectory());
         library.start();
         queue = new PlaybackQueue(library.getDirectory().resolve("queue.json"));
@@ -69,15 +72,17 @@ public final class Fileplay {
                 var next = queue.skip();
                 if (next.isPresent()) queue.startPlayback(gameTime);
                 NetworkPayloads.broadcastPlaybackState(event.getServer());
-                event.getServer().getPlayerList().broadcastSystemMessage(
-                        net.minecraft.network.chat.Component.literal("[Fileplay] Track finished. Next: " +
-                                next.map(PlaybackQueue.QueuedTrack::title).orElse("queue empty")), false);
+                broadcast(event.getServer(), Component.literal("[Fileplay] Track finished. Next: " +
+                        next.map(PlaybackQueue.QueuedTrack::title).orElse("queue empty")));
             }
         }
         if (queue != null && queue.expireVote(System.currentTimeMillis())) {
-            event.getServer().getPlayerList().broadcastSystemMessage(
-                    net.minecraft.network.chat.Component.literal("[Fileplay] Vote skip expired."), false);
+            broadcast(event.getServer(), Component.literal("[Fileplay] Vote skip expired."));
         }
+    }
+
+    public static void broadcast(MinecraftServer server, Component message) {
+        if (FileplayConfig.chatNotifications()) server.getPlayerList().broadcastSystemMessage(message, false);
     }
 
     public static MusicLibrary getLibrary() { return library; }
