@@ -23,7 +23,7 @@ Fileplay now has a client catalog screen, a JavaSound playback engine, bounded a
 - Adding the first track starts it for connected clients; later players joining receive the current track and elapsed position.
 - Pause/resume, operator skip and operator seek broadcast updated playback state.
 - The GUI displays track progress and offers 10-second seek steps to operators.
-- Per-requester volume and mute preferences are stored locally in `fileplay/audio-settings.properties` on each client.
+- Per-requester volume and mute preferences are stored locally in `fileplay/audio-settings.properties` on each client. Audio playback and pending sync state are cleared when the client disconnects.
 - When a decoder exposes track duration metadata, the server advances to the next queued track automatically.
 - The queue is persisted in `fileplaymusik/queue.json`.
 - Each queue entry keeps the requester UUID and display name; requester disconnects do not delete queued entries.

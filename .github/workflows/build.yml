@@ -32,7 +32,7 @@ jobs:
           mkdir -p run/server
           printf 'eula=true\n' > run/server/eula.txt
           set +e
-          timeout --kill-after=10s --signal=INT 120s gradle runServer --no-daemon --stacktrace 2>&1 | tee server-smoke.log
+          timeout --kill-after=10s --signal=INT 60s gradle runServer --no-daemon --stacktrace 2>&1 | tee server-smoke.log
           status=${PIPESTATUS[0]}
           set -e
           if ! grep -q "Done (" server-smoke.log; then

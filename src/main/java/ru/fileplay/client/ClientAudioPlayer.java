@@ -107,7 +107,7 @@ public final class ClientAudioPlayer {
                         offset += line.write(buffer, offset, read - offset);
                     }
                 }
-                if (!stopRequested) {
+                if (!shouldStop(token)) {
                     line.drain();
                     setStatusForCurrentWorker("Готово");
                 } else {

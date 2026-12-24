@@ -80,6 +80,12 @@ public final class ClientAudioCache {
         return pending.state.title() + " — " + pending.state.requesterName();
     }
 
+    public static synchronized void reset() {
+        pendingPlayback = null;
+        catalog = List.of();
+        TRANSFERS.clear();
+    }
+
     public static void enqueue(String sha256) {
         PacketDistributor.sendToServer(new NetworkPayloads.RequestEnqueue(sha256));
     }
