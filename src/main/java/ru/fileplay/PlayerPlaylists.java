@@ -19,7 +19,7 @@ public final class PlayerPlaylists {
         String key = normalize(name);
         if (key.isBlank() || key.length() > 32) return false;
         Map<String, List<String>> owned = playlists.computeIfAbsent(owner, ignored -> new TreeMap<>(String.CASE_INSENSITIVE_ORDER));
-        if (owned.containsKey(key)) return false;
+        if (owned.size() >= 50 || owned.containsKey(key)) return false;
         owned.put(key, new ArrayList<>());
         save();
         return true;
@@ -35,7 +35,7 @@ public final class PlayerPlaylists {
 
     public synchronized boolean add(UUID owner, String name, String trackId) {
         List<String> tracks = owned(owner, name);
-        if (tracks == null || tracks.contains(trackId)) return false;
+        if (tracks == null || tracks.size() >= 100 || tracks.contains(trackId)) return false;
         tracks.add(trackId);
         save();
         return true;

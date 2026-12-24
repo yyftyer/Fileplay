@@ -34,17 +34,19 @@ public final class FileplayScreen extends Screen {
             int pages = Math.max(1, (ClientAudioCache.catalog().size() + VISIBLE_ROWS - 1) / VISIBLE_ROWS);
             pageIndex = Math.min(pages - 1, pageIndex + 1);
         }).bounds(center + 128, 34, 26, 18).build());
-        addRenderableWidget(Button.builder(Component.literal("Обновить"), button -> {
+        addRenderableWidget(Button.builder(Component.literal("Обнов."), button -> {
             ClientAudioCache.requestCatalog();
             status = "Запрашиваю каталог...";
         }).bounds(center - 154, buttonY, 56, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Скачать"), button -> downloadSelected())
-                .bounds(center - 92, buttonY, 56, 20).build());
         addRenderableWidget(Button.builder(Component.literal("В очередь"), button -> enqueueSelected())
-                .bounds(center - 30, buttonY, 56, 20).build());
+                .bounds(center - 92, buttonY, 56, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Очередь"), button -> {
             ClientAudioCache.requestQueue();
             Minecraft.getInstance().setScreen(new QueueScreen(this));
+        }).bounds(center - 30, buttonY, 56, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Плейл."), button -> {
+            ClientAudioCache.requestPlaylists();
+            Minecraft.getInstance().setScreen(new PlaylistScreen(this));
         }).bounds(center + 32, buttonY, 56, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), button -> onClose())
                 .bounds(center + 94, buttonY, 56, 20).build());
@@ -186,6 +188,7 @@ public final class FileplayScreen extends Screen {
             int index = pageIndex * VISIBLE_ROWS + (int) ((mouseY - ROW_TOP) / ROW_HEIGHT);
             if (index < ClientAudioCache.catalog().size()) {
                 selectedIndex = index;
+                ClientAudioCache.setSelectedTrackHash(ClientAudioCache.catalog().get(index).hash());
                 status = "Выбран: " + ClientAudioCache.catalog().get(index).title();
                 return true;
             }

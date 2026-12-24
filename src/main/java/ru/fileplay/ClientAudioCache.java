@@ -20,6 +20,8 @@ public final class ClientAudioCache {
     private static final Map<String, Transfer> TRANSFERS = new HashMap<>();
     private static volatile List<NetworkPayloads.TrackInfo> catalog = List.of();
     private static volatile List<NetworkPayloads.QueueEntry> queueEntries = List.of();
+    private static volatile List<NetworkPayloads.PlaylistInfo> playlists = List.of();
+    private static volatile String selectedTrackHash = "";
     private static volatile PendingPlayback pendingPlayback;
 
     private ClientAudioCache() {}
@@ -33,6 +35,14 @@ public final class ClientAudioCache {
     }
 
     public static List<NetworkPayloads.QueueEntry> queueEntries() { return queueEntries; }
+    public static List<NetworkPayloads.PlaylistInfo> playlists() { return playlists; }
+    public static void requestPlaylists() { PacketDistributor.sendToServer(new NetworkPayloads.RequestPlaylists()); }
+    public static void acceptPlaylists(List<NetworkPayloads.PlaylistInfo> values) { playlists = List.copyOf(values); }
+    public static void playlistAction(NetworkPayloads.PlaylistActionType action, String name, String trackHash) {
+        PacketDistributor.sendToServer(new NetworkPayloads.PlaylistAction(action, name, trackHash == null ? "" : trackHash));
+    }
+    public static void setSelectedTrackHash(String hash) { selectedTrackHash = hash == null ? "" : hash; }
+    public static String selectedTrackHash() { return selectedTrackHash; }
     public static void requestQueue() { PacketDistributor.sendToServer(new NetworkPayloads.RequestQueue()); }
     public static void acceptQueue(List<NetworkPayloads.QueueEntry> entries) { queueEntries = List.copyOf(entries); }
 
@@ -89,6 +99,8 @@ public final class ClientAudioCache {
         pendingPlayback = null;
         catalog = List.of();
         queueEntries = List.of();
+        playlists = List.of();
+        selectedTrackHash = "";
         TRANSFERS.clear();
     }
 

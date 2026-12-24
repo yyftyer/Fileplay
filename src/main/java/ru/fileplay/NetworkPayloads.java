@@ -40,6 +40,69 @@ public final class NetworkPayloads {
 
     private static final int MAX_CATALOG_TRACKS = 512;
 
+    public record RequestPlaylists() implements CustomPacketPayload {
+        public static final Type<RequestPlaylists> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "request_playlists"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestPlaylists> CODEC = StreamCodec.unit(new RequestPlaylists());
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    public record PlaylistInfo(String name, List<String> trackIds) {
+        static void encode(RegistryFriendlyByteBuf buf, PlaylistInfo value) {
+            buf.writeUtf(value.name(), 32);
+            if (value.trackIds().size() > 100) throw new DecoderException("Playlist too large");
+            buf.writeVarInt(value.trackIds().size());
+            value.trackIds().forEach(buf::writeUtf);
+        }
+        static PlaylistInfo decode(RegistryFriendlyByteBuf buf) {
+            String name = buf.readUtf(32);
+            int count = buf.readVarInt();
+            if (name.isBlank() || count < 0 || count > 100) throw new DecoderException("Invalid playlist info");
+            List<String> ids = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                String id = buf.readUtf(64);
+                if (!SHA256.matcher(id).matches()) throw new DecoderException("Invalid playlist track id");
+                ids.add(id);
+            }
+            return new PlaylistInfo(name, List.copyOf(ids));
+        }
+    }
+
+    public record PlaylistResponse(List<PlaylistInfo> playlists) implements CustomPacketPayload {
+        public static final Type<PlaylistResponse> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "playlists"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PlaylistResponse> CODEC = StreamCodec.of(
+                (buf, value) -> {
+                    if (value.playlists().size() > 50) throw new DecoderException("Too many playlists");
+                    buf.writeVarInt(value.playlists().size());
+                    value.playlists().forEach(item -> PlaylistInfo.encode(buf, item));
+                },
+                buf -> {
+                    int count = buf.readVarInt();
+                    if (count < 0 || count > 50) throw new DecoderException("Invalid playlist count");
+                    List<PlaylistInfo> values = new ArrayList<>(count);
+                    for (int i = 0; i < count; i++) values.add(PlaylistInfo.decode(buf));
+                    return new PlaylistResponse(List.copyOf(values));
+                });
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    public enum PlaylistActionType { CREATE, DELETE, ADD, REMOVE, PLAY }
+
+    public record PlaylistAction(PlaylistActionType action, String name, String trackHash) implements CustomPacketPayload {
+        public static final Type<PlaylistAction> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "playlist_action"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PlaylistAction> CODEC = StreamCodec.of(
+                (buf, value) -> {
+                    buf.writeVarInt(value.action().ordinal());
+                    buf.writeUtf(value.name(), 32);
+                    buf.writeUtf(value.trackHash(), 64);
+                },
+                buf -> {
+                    int action = buf.readVarInt();
+                    if (action < 0 || action >= PlaylistActionType.values().length) throw new DecoderException("Invalid playlist action");
+                    return new PlaylistAction(PlaylistActionType.values()[action], buf.readUtf(32), buf.readUtf(64));
+                });
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
     public record RequestQueue() implements CustomPacketPayload {
         public static final Type<RequestQueue> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "request_queue"));
         public static final StreamCodec<RegistryFriendlyByteBuf, RequestQueue> CODEC = StreamCodec.unit(new RequestQueue());
@@ -215,9 +278,15 @@ public final class NetworkPayloads {
         var registrar = event.registrar("1");
         registrar.playToServer(RequestCatalog.TYPE, RequestCatalog.CODEC, NetworkPayloads::handleCatalogRequest);
         registrar.playToServer(RequestQueue.TYPE, RequestQueue.CODEC, NetworkPayloads::handleQueueRequest);
+        registrar.playToServer(RequestPlaylists.TYPE, RequestPlaylists.CODEC, NetworkPayloads::handlePlaylistsRequest);
+        registrar.playToServer(PlaylistAction.TYPE, PlaylistAction.CODEC, NetworkPayloads::handlePlaylistAction);
         registrar.playToServer(RequestEnqueue.TYPE, RequestEnqueue.CODEC, NetworkPayloads::handleEnqueueRequest);
         registrar.playToServer(RequestSeek.TYPE, RequestSeek.CODEC, NetworkPayloads::handleSeekRequest);
         registrar.playToServer(RequestTrack.TYPE, RequestTrack.CODEC, NetworkPayloads::handleRequest);
+        registrar.playToClient(PlaylistResponse.TYPE, PlaylistResponse.CODEC, (payload, context) -> {
+            if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT)
+                context.enqueueWork(() -> ClientAudioCache.acceptPlaylists(payload.playlists()));
+        });
         registrar.playToClient(QueueResponse.TYPE, QueueResponse.CODEC, (payload, context) -> {
             if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT)
                 context.enqueueWork(() -> ClientAudioCache.acceptQueue(payload.entries()));
@@ -285,6 +354,69 @@ public final class NetworkPayloads {
             Fileplay.broadcast(player.getServer(),
                     net.minecraft.network.chat.Component.literal("[Fileplay] " + track.get().title() +
                             " added to queue by " + player.getGameProfile().getName() + "."));
+        });
+    }
+
+    private static void handlePlaylistsRequest(RequestPlaylists request, IPayloadContext context) {
+        if (!(context.player() instanceof ServerPlayer player)) return;
+        context.enqueueWork(() -> sendPlaylists(player));
+    }
+
+    private static void sendPlaylists(ServerPlayer player) {
+        PlayerPlaylists store = Fileplay.getPlaylists();
+        List<PlaylistInfo> values = new ArrayList<>();
+        if (store != null) {
+            store.list(player.getUUID()).forEach((name, ids) -> {
+                if (values.size() < 50) values.add(new PlaylistInfo(name, ids.stream().limit(100).toList()));
+            });
+        }
+        PacketDistributor.sendToPlayer(player, new PlaylistResponse(List.copyOf(values)));
+    }
+
+    private static void handlePlaylistAction(PlaylistAction request, IPayloadContext context) {
+        if (!(context.player() instanceof ServerPlayer player)) return;
+        if (request.name().isBlank() || request.name().length() > 32) return;
+        if ((request.action() == PlaylistActionType.ADD || request.action() == PlaylistActionType.REMOVE) &&
+                !SHA256.matcher(request.trackHash()).matches()) return;
+        context.enqueueWork(() -> {
+            PlayerPlaylists store = Fileplay.getPlaylists();
+            MusicLibrary library = Fileplay.getLibrary();
+            PlaybackQueue queue = Fileplay.getQueue();
+            if (store == null || library == null || queue == null) return;
+            boolean success = false;
+            switch (request.action()) {
+                case CREATE -> success = store.create(player.getUUID(), request.name());
+                case DELETE -> success = store.delete(player.getUUID(), request.name());
+                case ADD -> success = library.find(request.trackHash()).isPresent() &&
+                        store.add(player.getUUID(), request.name(), request.trackHash());
+                case REMOVE -> success = store.remove(player.getUUID(), request.name(), request.trackHash());
+                case PLAY -> {
+                    var ids = store.get(player.getUUID(), request.name());
+                    if (ids.isPresent()) {
+                        boolean wasIdle = queue.current().isEmpty();
+                        int added = 0;
+                        for (String id : ids.get()) {
+                            if (!queue.canEnqueue()) break;
+                            var track = library.find(id);
+                            if (track.isPresent()) {
+                                queue.enqueue(track.get(), player.getUUID(), player.getGameProfile().getName());
+                                added++;
+                            }
+                        }
+                        if (wasIdle && added > 0) {
+                            queue.startPlayback(player.getServer().overworld().getGameTime());
+                            broadcastPlaybackState(player.getServer());
+                        }
+                        success = added > 0;
+                    }
+                }
+            }
+            player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                    success ? "[Fileplay] Playlist action completed." : "[Fileplay] Playlist action could not be completed."));
+            if (request.action() == PlaylistActionType.PLAY && success)
+                Fileplay.broadcast(player.getServer(), net.minecraft.network.chat.Component.literal(
+                        "[Fileplay] " + request.name() + " queued by " + player.getGameProfile().getName() + "."));
+            sendPlaylists(player);
         });
     }
 
