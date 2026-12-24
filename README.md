@@ -4,7 +4,7 @@ Server-synchronized music player for Minecraft 1.21.1 / NeoForge 21.1.x / Java 2
 
 ## Current development status
 
-Fileplay now has a client catalog screen, a JavaSound playback engine, bounded audio transfer/cache, and a server-authoritative playback-state protocol. The CI build succeeds and the packaged JAR contains the MP3, FLAC, Vorbis and AAC decoder libraries and their runtime dependencies.
+Fileplay now has catalog, queue and playlist screens; a JavaSound playback engine; bounded audio transfer/cache; and a server-authoritative playback-state protocol. The CI build succeeds and the packaged JAR contains the MP3, FLAC, Vorbis and AAC decoder libraries and their runtime dependencies.
 
 **This is still a development build, not a fully validated release.** CI has successfully started a dedicated NeoForge server, and the packaged decoder has been smoke-tested against MP3, FLAC, OGG Vorbis, AAC and WAV samples stored under the same `.audio` cache name used by the mod. Multi-client synchronization, GUI behavior and real audio-device output still need in-game testing.
 
@@ -54,7 +54,7 @@ Client commands:
 - `/fileplayclient list` — print the received catalog.
 - `/fileplayclient fetch <sha256>` — request a specific track file.
 
-The catalog screen also has a **В очередь** action; the server validates each request and rate-limits it per player.
+The catalog screen includes preview/download, **В очередь**, shared queue and playlist screens. Playlist actions are rate-limited and the server enforces UUID ownership.
 
 ## Server configuration
 
@@ -76,7 +76,6 @@ Changes apply after restarting the server.
 
 - Verify seek/progress behavior with a real client; the current GUI uses 10-second operator seek steps.
 - Acknowledgement/windowing for large transfers; the current protocol uses paced chunks and retries a changed current-track request after the active transfer finishes.
-- Playlist GUI supports creating/deleting/playing personal playlists and adding/removing tracks; the server enforces UUID ownership.
 - Confirm automatic next-track timing on OGG/MP3/WAV/FLAC/AAC samples; some containers do not expose duration metadata, in which case auto-advance is unavailable for that file.
 - Full real-world runtime testing with a dedicated server and at least two clients, including queue changes, late join, pause/resume, seek, voting and automatic advance.
 - Verify client startup and actual audio-device output on Windows and Linux.
