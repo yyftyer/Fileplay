@@ -39,6 +39,21 @@ jobs:
             echo "NeoForge server did not reach the ready state (exit code: ${status})."
             exit 1
           fi
+      - name: Client startup smoke test
+        shell: bash
+        run: |
+          if ! command -v xvfb-run >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb
+          fi
+          set +e
+          timeout --kill-after=10s --signal=INT 90s xvfb-run -a gradle runClient --no-daemon --stacktrace 2>&1 | tee client-smoke.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if ! grep -Eq "Setting user:|OpenAL initialized|Sound engine started" client-smoke.log; then
+            echo "NeoForge client did not reach the initialized state (exit code: ${status})."
+            exit 1
+          fi
       - name: Upload mod JAR
         uses: actions/upload-artifact@v4
         with:
