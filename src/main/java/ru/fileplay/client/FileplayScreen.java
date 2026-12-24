@@ -37,13 +37,17 @@ public final class FileplayScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("Обновить"), button -> {
             ClientAudioCache.requestCatalog();
             status = "Запрашиваю каталог...";
-        }).bounds(center - 154, buttonY, 72, 20).build());
+        }).bounds(center - 154, buttonY, 56, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Скачать"), button -> downloadSelected())
-                .bounds(center - 78, buttonY, 72, 20).build());
+                .bounds(center - 92, buttonY, 56, 20).build());
         addRenderableWidget(Button.builder(Component.literal("В очередь"), button -> enqueueSelected())
-                .bounds(center - 2, buttonY, 72, 20).build());
+                .bounds(center - 30, buttonY, 56, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Очередь"), button -> {
+            ClientAudioCache.requestQueue();
+            Minecraft.getInstance().setScreen(new QueueScreen(this));
+        }).bounds(center + 32, buttonY, 56, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), button -> onClose())
-                .bounds(center + 74, buttonY, 72, 20).build());
+                .bounds(center + 94, buttonY, 56, 20).build());
 
         int playbackY = height - 60;
         addRenderableWidget(Button.builder(Component.literal("Preview"), button -> playSelected())

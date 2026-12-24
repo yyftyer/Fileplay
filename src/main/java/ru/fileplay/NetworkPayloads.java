@@ -40,6 +40,41 @@ public final class NetworkPayloads {
 
     private static final int MAX_CATALOG_TRACKS = 512;
 
+    public record RequestQueue() implements CustomPacketPayload {
+        public static final Type<RequestQueue> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "request_queue"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestQueue> CODEC = StreamCodec.unit(new RequestQueue());
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    public record QueueEntry(String title, String requesterName, boolean current) {
+        static void encode(RegistryFriendlyByteBuf buf, QueueEntry entry) {
+            buf.writeUtf(entry.title(), 256);
+            buf.writeUtf(entry.requesterName(), 64);
+            buf.writeBoolean(entry.current());
+        }
+        static QueueEntry decode(RegistryFriendlyByteBuf buf) {
+            return new QueueEntry(buf.readUtf(256), buf.readUtf(64), buf.readBoolean());
+        }
+    }
+
+    public record QueueResponse(List<QueueEntry> entries) implements CustomPacketPayload {
+        public static final Type<QueueResponse> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "queue"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, QueueResponse> CODEC = StreamCodec.of(
+                (buf, value) -> {
+                    if (value.entries().size() > 501) throw new DecoderException("Fileplay queue response too large");
+                    buf.writeVarInt(value.entries().size());
+                    value.entries().forEach(entry -> QueueEntry.encode(buf, entry));
+                },
+                buf -> {
+                    int count = buf.readVarInt();
+                    if (count < 0 || count > 501) throw new DecoderException("Invalid Fileplay queue response size");
+                    List<QueueEntry> entries = new ArrayList<>(count);
+                    for (int i = 0; i < count; i++) entries.add(QueueEntry.decode(buf));
+                    return new QueueResponse(List.copyOf(entries));
+                });
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
     public record RequestCatalog() implements CustomPacketPayload {
         public static final Type<RequestCatalog> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "request_catalog"));
         public static final StreamCodec<RegistryFriendlyByteBuf, RequestCatalog> CODEC = StreamCodec.unit(new RequestCatalog());
@@ -179,9 +214,14 @@ public final class NetworkPayloads {
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
         registrar.playToServer(RequestCatalog.TYPE, RequestCatalog.CODEC, NetworkPayloads::handleCatalogRequest);
+        registrar.playToServer(RequestQueue.TYPE, RequestQueue.CODEC, NetworkPayloads::handleQueueRequest);
         registrar.playToServer(RequestEnqueue.TYPE, RequestEnqueue.CODEC, NetworkPayloads::handleEnqueueRequest);
         registrar.playToServer(RequestSeek.TYPE, RequestSeek.CODEC, NetworkPayloads::handleSeekRequest);
         registrar.playToServer(RequestTrack.TYPE, RequestTrack.CODEC, NetworkPayloads::handleRequest);
+        registrar.playToClient(QueueResponse.TYPE, QueueResponse.CODEC, (payload, context) -> {
+            if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT)
+                context.enqueueWork(() -> ClientAudioCache.acceptQueue(payload.entries()));
+        });
         registrar.playToClient(CatalogResponse.TYPE, CatalogResponse.CODEC, (payload, context) -> {
             if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT)
                 context.enqueueWork(() -> ClientAudioCache.acceptCatalog(payload.tracks()));
@@ -245,6 +285,22 @@ public final class NetworkPayloads {
             Fileplay.broadcast(player.getServer(),
                     net.minecraft.network.chat.Component.literal("[Fileplay] " + track.get().title() +
                             " added to queue by " + player.getGameProfile().getName() + "."));
+        });
+    }
+
+    private static void handleQueueRequest(RequestQueue request, IPayloadContext context) {
+        if (!(context.player() instanceof ServerPlayer player)) return;
+        context.enqueueWork(() -> {
+            PlaybackQueue queue = Fileplay.getQueue();
+            List<QueueEntry> entries = new ArrayList<>();
+            if (queue != null) {
+                queue.current().ifPresent(item -> entries.add(new QueueEntry(item.title(), item.requesterName(), true)));
+                for (PlaybackQueue.QueuedTrack item : queue.queued()) {
+                    if (entries.size() >= 501) break;
+                    entries.add(new QueueEntry(item.title(), item.requesterName(), false));
+                }
+            }
+            PacketDistributor.sendToPlayer(player, new QueueResponse(List.copyOf(entries)));
         });
     }
 

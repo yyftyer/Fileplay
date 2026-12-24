@@ -14,11 +14,12 @@ import java.util.Map;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/** Client-side verified cache. Audio is not decoded or played by this milestone yet. */
+/** Client-side verified audio cache and synchronized playback handoff. */
 public final class ClientAudioCache {
     private static final Pattern SHA256 = Pattern.compile("[a-f0-9]{64}");
     private static final Map<String, Transfer> TRANSFERS = new HashMap<>();
     private static volatile List<NetworkPayloads.TrackInfo> catalog = List.of();
+    private static volatile List<NetworkPayloads.QueueEntry> queueEntries = List.of();
     private static volatile PendingPlayback pendingPlayback;
 
     private ClientAudioCache() {}
@@ -30,6 +31,10 @@ public final class ClientAudioCache {
     public static List<NetworkPayloads.TrackInfo> catalog() {
         return catalog;
     }
+
+    public static List<NetworkPayloads.QueueEntry> queueEntries() { return queueEntries; }
+    public static void requestQueue() { PacketDistributor.sendToServer(new NetworkPayloads.RequestQueue()); }
+    public static void acceptQueue(List<NetworkPayloads.QueueEntry> entries) { queueEntries = List.copyOf(entries); }
 
     public static void acceptCatalog(List<NetworkPayloads.TrackInfo> tracks) {
         catalog = List.copyOf(tracks);
@@ -83,6 +88,7 @@ public final class ClientAudioCache {
     public static synchronized void reset() {
         pendingPlayback = null;
         catalog = List.of();
+        queueEntries = List.of();
         TRANSFERS.clear();
     }
 

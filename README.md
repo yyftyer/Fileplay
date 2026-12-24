@@ -76,9 +76,9 @@ Changes apply after restarting the server.
 
 - Verify seek/progress behavior with a real client; the current GUI uses 10-second operator seek steps.
 - Acknowledgement/windowing for large transfers; the current protocol uses paced chunks and retries a changed current-track request after the active transfer finishes.
-- A dedicated GUI for playlist and queue browsing; command-line playlist management and `/fileplay queue` are already available.
+- A dedicated GUI for playlist browsing/editing; command-line playlist management is already available.
 - Confirm automatic next-track timing on OGG/MP3/WAV/FLAC/AAC samples; some containers do not expose duration metadata, in which case auto-advance is unavailable for that file.
 - Full real-world runtime testing with a dedicated server and at least two clients, including queue changes, late join, pause/resume, seek, voting and automatic advance.
 - Verify client startup and actual audio-device output on Windows and Linux.
 
-The catalog screen supports pagination. M4A/MP4 containers are not supported yet; AAC support currently means ADTS `.aac` files.
+The catalog screen supports pagination and includes a shared-queue viewer. M4A/MP4 containers are not supported yet; AAC support currently means ADTS `.aac` files.
