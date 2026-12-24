@@ -65,6 +65,12 @@ public final class PlaybackQueue {
         lastStartedGameTime = gameTime;
         save();
     }
+    public synchronized void seekTo(long targetTicks, long gameTime) {
+        if (current == null) return;
+        positionTicks = Math.max(0L, targetTicks);
+        if (!paused) lastStartedGameTime = gameTime;
+        save();
+    }
 
     public synchronized Optional<QueuedTrack> skip() {
         current = queue.pollFirst();

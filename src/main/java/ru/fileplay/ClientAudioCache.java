@@ -60,6 +60,20 @@ public final class ClientAudioCache {
         if (pending.state.paused()) ClientAudioPlayer.pause();
     }
 
+    public static long currentDurationMillis() {
+        PendingPlayback pending = pendingPlayback;
+        if (pending == null) return 0L;
+        return catalog.stream().filter(track -> track.hash().equals(pending.state.hash()))
+                .mapToLong(NetworkPayloads.TrackInfo::durationMillis).findFirst().orElse(0L);
+    }
+
+    public static void seekBySeconds(int deltaSeconds) {
+        PendingPlayback pending = pendingPlayback;
+        if (pending == null) return;
+        long targetMillis = Math.max(0L, ClientAudioPlayer.positionMillis() + deltaSeconds * 1_000L);
+        PacketDistributor.sendToServer(new NetworkPayloads.RequestSeek(pending.state.playbackId(), targetMillis / 50L));
+    }
+
     public static String nowPlayingLabel() {
         PendingPlayback pending = pendingPlayback;
         if (pending == null) return "—";

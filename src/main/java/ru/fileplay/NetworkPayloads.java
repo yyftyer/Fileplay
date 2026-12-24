@@ -46,21 +46,24 @@ public final class NetworkPayloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public record TrackInfo(String hash, String title, String fileName, long size) {
+    public record TrackInfo(String hash, String title, String fileName, long size, long durationMillis) {
         static void encode(RegistryFriendlyByteBuf buf, TrackInfo value) {
             buf.writeUtf(value.hash(), 64);
             buf.writeUtf(value.title(), 256);
             buf.writeUtf(value.fileName(), 256);
             buf.writeVarLong(value.size());
+            buf.writeVarLong(value.durationMillis());
         }
         static TrackInfo decode(RegistryFriendlyByteBuf buf) {
             String hash = buf.readUtf(64);
             String title = buf.readUtf(256);
             String fileName = buf.readUtf(256);
             long size = buf.readVarLong();
-            if (!SHA256.matcher(hash).matches() || size < 0 || size > MAX_TRACK_BYTES)
+            long durationMillis = buf.readVarLong();
+            if (!SHA256.matcher(hash).matches() || size < 0 || size > MAX_TRACK_BYTES ||
+                    durationMillis < 0 || durationMillis > 604_800_000L)
                 throw new DecoderException("Invalid Fileplay catalog entry");
-            return new TrackInfo(hash, title, fileName, size);
+            return new TrackInfo(hash, title, fileName, size, durationMillis);
         }
     }
 
@@ -118,6 +121,19 @@ public final class NetworkPayloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
+    public record RequestSeek(long playbackId, long positionTicks) implements CustomPacketPayload {
+        public static final Type<RequestSeek> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "request_seek"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestSeek> CODEC = StreamCodec.of(
+                (buf, value) -> { buf.writeVarLong(value.playbackId()); buf.writeVarLong(value.positionTicks()); },
+                buf -> {
+                    long playbackId = buf.readVarLong();
+                    long positionTicks = buf.readVarLong();
+                    if (playbackId < 0 || positionTicks < 0) throw new DecoderException("Invalid Fileplay seek request");
+                    return new RequestSeek(playbackId, positionTicks);
+                });
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
     public record RequestTrack(String hash) implements CustomPacketPayload {
         public static final Type<RequestTrack> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Fileplay.MOD_ID, "request_track"));
         public static final StreamCodec<RegistryFriendlyByteBuf, RequestTrack> CODEC = StreamCodec.of(
@@ -164,6 +180,7 @@ public final class NetworkPayloads {
         var registrar = event.registrar("1");
         registrar.playToServer(RequestCatalog.TYPE, RequestCatalog.CODEC, NetworkPayloads::handleCatalogRequest);
         registrar.playToServer(RequestEnqueue.TYPE, RequestEnqueue.CODEC, NetworkPayloads::handleEnqueueRequest);
+        registrar.playToServer(RequestSeek.TYPE, RequestSeek.CODEC, NetworkPayloads::handleSeekRequest);
         registrar.playToServer(RequestTrack.TYPE, RequestTrack.CODEC, NetworkPayloads::handleRequest);
         registrar.playToClient(CatalogResponse.TYPE, CatalogResponse.CODEC, (payload, context) -> {
             if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT)
@@ -240,9 +257,24 @@ public final class NetworkPayloads {
             MusicLibrary library = Fileplay.getLibrary();
             if (library == null) return;
             List<TrackInfo> tracks = library.getTracks().stream().limit(MAX_CATALOG_TRACKS)
-                    .map(track -> new TrackInfo(track.sha256(), track.title(), track.fileName(), track.size()))
+                    .map(track -> new TrackInfo(track.sha256(), track.title(), track.fileName(), track.size(), track.durationMillis()))
                     .toList();
             PacketDistributor.sendToPlayer(player, new CatalogResponse(tracks));
+        });
+    }
+
+    private static void handleSeekRequest(RequestSeek request, IPayloadContext context) {
+        if (!(context.player() instanceof ServerPlayer player) || !player.hasPermissions(2)) return;
+        context.enqueueWork(() -> {
+            PlaybackQueue queue = Fileplay.getQueue();
+            MusicLibrary library = Fileplay.getLibrary();
+            if (queue == null || library == null || queue.playbackId() != request.playbackId() || queue.current().isEmpty()) return;
+            var current = queue.current().orElseThrow();
+            long maxTicks = library.find(current.trackId()).map(track -> track.durationMillis() > 0L
+                    ? Math.max(0L, track.durationMillis() / 50L) : request.positionTicks()).orElse(request.positionTicks());
+            long target = Math.min(request.positionTicks(), maxTicks);
+            queue.seekTo(target, player.getServer().overworld().getGameTime());
+            broadcastPlaybackState(player.getServer());
         });
     }
 

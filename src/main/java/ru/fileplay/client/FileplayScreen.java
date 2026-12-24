@@ -1,5 +1,6 @@
 package ru.fileplay.client;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -57,18 +58,29 @@ public final class FileplayScreen extends Screen {
         }).bounds(center + 50, playbackY, 82, 20).build());
 
         int volumeY = height - 84;
-        addRenderableWidget(Button.builder(Component.literal("Vol −"), button -> {
+        boolean canSeek = Minecraft.getInstance().player != null && Minecraft.getInstance().player.hasPermissions(2);
+        Button seekBack = addRenderableWidget(Button.builder(Component.literal("−10s"), button -> {
+            ClientAudioCache.seekBySeconds(-10);
+            status = "Запросил перемотку назад.";
+        }).bounds(center - 154, volumeY, 56, 20).build());
+        seekBack.active = canSeek;
+        addRenderableWidget(Button.builder(Component.literal("Vol−"), button -> {
             float value = ClientAudioPlayer.adjustCurrentRequesterVolume(-0.1f);
             status = "Громкость автора: " + Math.round(value * 100) + "%";
-        }).bounds(center - 132, volumeY, 82, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Vol +"), button -> {
+        }).bounds(center - 92, volumeY, 56, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Vol+"), button -> {
             float value = ClientAudioPlayer.adjustCurrentRequesterVolume(0.1f);
             status = "Громкость автора: " + Math.round(value * 100) + "%";
-        }).bounds(center - 41, volumeY, 82, 20).build());
+        }).bounds(center - 30, volumeY, 56, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Mute"), button -> {
             boolean muted = ClientAudioPlayer.toggleCurrentRequesterMute();
             status = muted ? "Автор заглушён локально." : "Звук автора включён.";
-        }).bounds(center + 50, volumeY, 82, 20).build());
+        }).bounds(center + 32, volumeY, 56, 20).build());
+        Button seekForward = addRenderableWidget(Button.builder(Component.literal("+10s"), button -> {
+            ClientAudioCache.seekBySeconds(10);
+            status = "Запросил перемотку вперёд.";
+        }).bounds(center + 94, volumeY, 56, 20).build());
+        seekForward.active = canSeek;
         if (ClientAudioCache.catalog().isEmpty()) {
             ClientAudioCache.requestCatalog();
             status = "Запрашиваю каталог...";
@@ -136,7 +148,8 @@ public final class FileplayScreen extends Screen {
             NetworkPayloads.TrackInfo track = tracks.get(index);
             int y = ROW_TOP + row * ROW_HEIGHT;
             int color = index == selectedIndex ? 0xFFFF55 : 0xFFFFFF;
-            String line = track.title() + "  [" + track.hash().substring(0, 10) + "]  " + formatSize(track.size());
+            String line = track.title() + "  [" + track.hash().substring(0, 10) + "]  " + formatSize(track.size()) +
+                    (track.durationMillis() > 0L ? "  " + formatTime(track.durationMillis()) : "");
             graphics.drawString(font, line, width / 2 - 154, y, color);
         }
         if (tracks.isEmpty()) {
@@ -145,10 +158,19 @@ public final class FileplayScreen extends Screen {
             graphics.drawString(font, "Показаны треки " + (start + 1) + "–" + (start + visible) + ".", width / 2 - 154,
                     ROW_TOP + VISIBLE_ROWS * ROW_HEIGHT, 0xA0A0A0);
         }
-        graphics.drawCenteredString(font, status + " | " + ClientAudioPlayer.status(), width / 2, height - 108, 0xB0B0B0);
-        graphics.drawCenteredString(font, "Громкость автора: " + Math.round(ClientAudioPlayer.currentRequesterVolume() * 100) + "% " +
-                        (ClientAudioPlayer.isCurrentRequesterMuted() ? "(mute)" : "") + " • " + ClientAudioPlayer.positionMillis() / 1000 + " сек.",
-                width / 2, height - 96, 0x909090);
+        long duration = ClientAudioCache.currentDurationMillis();
+        long position = ClientAudioPlayer.positionMillis();
+        graphics.drawCenteredString(font, formatTime(position) + " / " + formatTime(duration), width / 2, height - 128, 0x909090);
+        int barX = width / 2 - 154, barY = height - 116, barWidth = 308;
+        graphics.fill(barX, barY, barX + barWidth, barY + 4, 0xFF404040);
+        if (duration > 0L) {
+            int filled = (int) Math.round(barWidth * Math.min(1.0, position / (double) duration));
+            graphics.fill(barX, barY, barX + filled, barY + 4, 0xFF55AA55);
+        }
+        graphics.drawCenteredString(font, status + " | " + ClientAudioPlayer.status() +
+                        " | requester volume " + Math.round(ClientAudioPlayer.currentRequesterVolume() * 100) + "% " +
+                        (ClientAudioPlayer.isCurrentRequesterMuted() ? "(mute)" : ""),
+                width / 2, height - 96, 0xB0B0B0);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
@@ -165,6 +187,11 @@ public final class FileplayScreen extends Screen {
             }
         }
         return false;
+    }
+
+    private static String formatTime(long millis) {
+        long seconds = Math.max(0L, millis) / 1000L;
+        return String.format(java.util.Locale.ROOT, "%02d:%02d", seconds / 60L, seconds % 60L);
     }
 
     private static String formatSize(long bytes) {

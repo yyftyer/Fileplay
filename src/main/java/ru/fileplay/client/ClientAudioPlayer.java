@@ -27,6 +27,7 @@ public final class ClientAudioPlayer {
     private static volatile SourceDataLine output;
     private static volatile Thread playbackThread;
     private static volatile long generation;
+    private static volatile long baseOffsetMillis;
     private static volatile boolean stopRequested;
     private static volatile boolean paused;
     private static volatile boolean muted;
@@ -44,6 +45,7 @@ public final class ClientAudioPlayer {
     public static synchronized void play(Path file, long startOffsetMillis) {
         stop();
         long token = ++generation;
+        baseOffsetMillis = Math.max(0L, startOffsetMillis);
         stopRequested = false;
         paused = false;
         status = "Загрузка аудио...";
@@ -196,6 +198,7 @@ public final class ClientAudioPlayer {
     public static void stop() {
         stopRequested = true;
         generation++;
+        baseOffsetMillis = 0L;
         paused = false;
         synchronized (PAUSE_LOCK) { PAUSE_LOCK.notifyAll(); }
         SourceDataLine line = output;
@@ -213,7 +216,7 @@ public final class ClientAudioPlayer {
     public static String status() { return status; }
     public static long positionMillis() {
         SourceDataLine line = output;
-        return line == null ? 0L : line.getMicrosecondPosition() / 1_000L;
+        return baseOffsetMillis + (line == null ? 0L : line.getMicrosecondPosition() / 1_000L);
     }
     public static void setVolume(float value) { volume = Math.max(0.0f, Math.min(1.0f, value)); }
     public static float volume() { return volume; }
