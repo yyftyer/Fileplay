@@ -19,6 +19,8 @@ public final class PlaylistScreen extends Screen {
     private EditBox nameInput;
     private String selectedName = "";
     private int selectedTrackIndex = -1;
+    private int playlistPage;
+    private int trackPage;
     private String status = "Выбери плейлист или создай новый.";
 
     public PlaylistScreen(Screen parent) {
@@ -34,10 +36,23 @@ public final class PlaylistScreen extends Screen {
         nameInput.setHint(Component.literal("Название нового плейлиста"));
         addRenderableWidget(nameInput);
 
+        addRenderableWidget(Button.builder(Component.literal("‹"), button -> playlistPage = Math.max(0, playlistPage - 1))
+                .bounds(center - 154, 34, 26, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("›"), button -> {
+            int pages = Math.max(1, (ClientAudioCache.playlists().size() + VISIBLE_ROWS - 1) / VISIBLE_ROWS);
+            playlistPage = Math.min(pages - 1, playlistPage + 1);
+        }).bounds(center - 124, 34, 26, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Обновить"), button -> ClientAudioCache.requestPlaylists())
-                .bounds(center - 154, 34, 92, 20).build());
+                .bounds(center - 92, 34, 80, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("‹"), button -> trackPage = Math.max(0, trackPage - 1))
+                .bounds(center + 98, 34, 26, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("›"), button -> {
+            NetworkPayloads.PlaylistInfo selected = selectedPlaylist();
+            int pages = Math.max(1, (selected == null ? 0 : selected.trackIds().size() + VISIBLE_ROWS - 1) / VISIBLE_ROWS);
+            trackPage = Math.min(pages - 1, trackPage + 1);
+        }).bounds(center + 128, 34, 26, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Назад"), button -> onClose())
-                .bounds(center + 62, 34, 92, 20).build());
+                .bounds(center + 4, 34, 80, 18).build());
 
         addRenderableWidget(Button.builder(Component.literal("Создать"), button -> createPlaylist())
                 .bounds(center - 154, height - 34, 56, 20).build());
@@ -104,29 +119,37 @@ public final class PlaylistScreen extends Screen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
         graphics.drawCenteredString(font, title, width / 2, 20, 0xFFFFFF);
-        graphics.drawString(font, "Мои плейлисты", width / 2 - 154, 58, 0xA0A0A0);
-        graphics.drawString(font, "Треки выбранного", width / 2 + 4, 58, 0xA0A0A0);
-
         List<NetworkPayloads.PlaylistInfo> values = ClientAudioCache.playlists();
-        for (int i = 0; i < Math.min(VISIBLE_ROWS, values.size()); i++) {
-            NetworkPayloads.PlaylistInfo playlist = values.get(i);
-            String line = playlist.name() + " (" + playlist.trackIds().size() + ")";
+        int playlistPages = Math.max(1, (values.size() + VISIBLE_ROWS - 1) / VISIBLE_ROWS);
+        playlistPage = Math.max(0, Math.min(playlistPage, playlistPages - 1));
+        graphics.drawString(font, "Мои плейлисты " + (playlistPage + 1) + "/" + playlistPages, width / 2 - 154, 58, 0xA0A0A0);
+        int playlistStart = playlistPage * VISIBLE_ROWS;
+        for (int i = 0; i < Math.min(VISIBLE_ROWS, Math.max(0, values.size() - playlistStart)); i++) {
+            NetworkPayloads.PlaylistInfo item = values.get(playlistStart + i);
+            String line = item.name() + " (" + item.trackIds().size() + ")";
             graphics.drawString(font, line, width / 2 - 154, ROW_TOP + i * ROW_HEIGHT,
-                    playlist.name().equals(selectedName) ? 0xFFFF55 : 0xFFFFFF);
+                    item.name().equals(selectedName) ? 0xFFFF55 : 0xFFFFFF);
         }
         if (values.isEmpty()) graphics.drawString(font, "Плейлистов пока нет.", width / 2 - 154, ROW_TOP, 0xAAAAAA);
 
         NetworkPayloads.PlaylistInfo selected = selectedPlaylist();
         if (selected != null) {
             List<String> ids = selected.trackIds();
-            for (int i = 0; i < Math.min(VISIBLE_ROWS, ids.size()); i++) {
-                String hash = ids.get(i);
+            int trackPages = Math.max(1, (ids.size() + VISIBLE_ROWS - 1) / VISIBLE_ROWS);
+            trackPage = Math.max(0, Math.min(trackPage, trackPages - 1));
+            graphics.drawString(font, "Треки " + (trackPage + 1) + "/" + trackPages, width / 2 + 4, 58, 0xA0A0A0);
+            int trackStart = trackPage * VISIBLE_ROWS;
+            for (int i = 0; i < Math.min(VISIBLE_ROWS, Math.max(0, ids.size() - trackStart)); i++) {
+                int index = trackStart + i;
+                String hash = ids.get(index);
                 String title = ClientAudioCache.catalog().stream().filter(track -> track.hash().equals(hash))
                         .map(NetworkPayloads.TrackInfo::title).findFirst().orElse(hash.substring(0, 10));
                 graphics.drawString(font, title, width / 2 + 4, ROW_TOP + i * ROW_HEIGHT,
-                        i == selectedTrackIndex ? 0xFFFF55 : 0xFFFFFF);
+                        index == selectedTrackIndex ? 0xFFFF55 : 0xFFFFFF);
             }
             if (ids.isEmpty()) graphics.drawString(font, "Плейлист пуст.", width / 2 + 4, ROW_TOP, 0xAAAAAA);
+        } else {
+            graphics.drawString(font, "Треки", width / 2 + 4, 58, 0xA0A0A0);
         }
         graphics.drawCenteredString(font, status, width / 2, height - 84, 0xB0B0B0);
         super.render(graphics, mouseX, mouseY, partialTick);
@@ -139,16 +162,19 @@ public final class PlaylistScreen extends Screen {
         int row = (int) ((mouseY - ROW_TOP) / ROW_HEIGHT);
         if (mouseX >= width / 2 - 160 && mouseX < width / 2 - 4) {
             List<NetworkPayloads.PlaylistInfo> values = ClientAudioCache.playlists();
-            if (row < values.size()) {
-                selectedName = values.get(row).name();
+            int index = playlistPage * VISIBLE_ROWS + row;
+            if (index < values.size()) {
+                selectedName = values.get(index).name();
                 selectedTrackIndex = -1;
+                trackPage = 0;
                 status = "Выбран плейлист: " + selectedName;
                 return true;
             }
         } else if (mouseX >= width / 2 + 4 && mouseX <= width / 2 + 160) {
             NetworkPayloads.PlaylistInfo selected = selectedPlaylist();
-            if (selected != null && row < selected.trackIds().size()) {
-                selectedTrackIndex = row;
+            int index = trackPage * VISIBLE_ROWS + row;
+            if (selected != null && index < selected.trackIds().size()) {
+                selectedTrackIndex = index;
                 status = "Выбран трек плейлиста.";
                 return true;
             }

@@ -33,6 +33,9 @@ public final class NetworkPayloads {
     private static final ConcurrentHashMap<UUID, RequestStamp> LAST_REQUEST = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<UUID, Long> LAST_CATALOG_REQUEST = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<UUID, Long> LAST_ENQUEUE_REQUEST = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID, Long> LAST_QUEUE_REQUEST = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID, Long> LAST_PLAYLIST_REQUEST = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID, Long> LAST_PLAYLIST_ACTION = new ConcurrentHashMap<>();
 
     private NetworkPayloads() {}
 
@@ -51,7 +54,7 @@ public final class NetworkPayloads {
             buf.writeUtf(value.name(), 32);
             if (value.trackIds().size() > 100) throw new DecoderException("Playlist too large");
             buf.writeVarInt(value.trackIds().size());
-            value.trackIds().forEach(buf::writeUtf);
+            value.trackIds().forEach(id -> buf.writeUtf(id, 64));
         }
         static PlaylistInfo decode(RegistryFriendlyByteBuf buf) {
             String name = buf.readUtf(32);
@@ -309,6 +312,9 @@ public final class NetworkPayloads {
         LAST_REQUEST.remove(playerId);
         LAST_CATALOG_REQUEST.remove(playerId);
         LAST_ENQUEUE_REQUEST.remove(playerId);
+        LAST_QUEUE_REQUEST.remove(playerId);
+        LAST_PLAYLIST_REQUEST.remove(playerId);
+        LAST_PLAYLIST_ACTION.remove(playerId);
     }
 
     public static void broadcastPlaybackState(MinecraftServer server) {
@@ -359,7 +365,10 @@ public final class NetworkPayloads {
 
     private static void handlePlaylistsRequest(RequestPlaylists request, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer player)) return;
-        context.enqueueWork(() -> sendPlaylists(player));
+        context.enqueueWork(() -> {
+            if (!allowRate(LAST_PLAYLIST_REQUEST, player.getUUID(), 500L)) return;
+            sendPlaylists(player);
+        });
     }
 
     private static void sendPlaylists(ServerPlayer player) {
@@ -379,6 +388,7 @@ public final class NetworkPayloads {
         if ((request.action() == PlaylistActionType.ADD || request.action() == PlaylistActionType.REMOVE) &&
                 !SHA256.matcher(request.trackHash()).matches()) return;
         context.enqueueWork(() -> {
+            if (!allowRate(LAST_PLAYLIST_ACTION, player.getUUID(), 300L)) return;
             PlayerPlaylists store = Fileplay.getPlaylists();
             MusicLibrary library = Fileplay.getLibrary();
             PlaybackQueue queue = Fileplay.getQueue();
@@ -423,6 +433,7 @@ public final class NetworkPayloads {
     private static void handleQueueRequest(RequestQueue request, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer player)) return;
         context.enqueueWork(() -> {
+            if (!allowRate(LAST_QUEUE_REQUEST, player.getUUID(), 500L)) return;
             PlaybackQueue queue = Fileplay.getQueue();
             List<QueueEntry> entries = new ArrayList<>();
             if (queue != null) {
@@ -434,6 +445,14 @@ public final class NetworkPayloads {
             }
             PacketDistributor.sendToPlayer(player, new QueueResponse(List.copyOf(entries)));
         });
+    }
+
+    private static boolean allowRate(ConcurrentHashMap<UUID, Long> map, UUID playerId, long cooldownMs) {
+        long now = System.currentTimeMillis();
+        Long previous = map.get(playerId);
+        if (previous != null && now - previous < cooldownMs) return false;
+        map.put(playerId, now);
+        return true;
     }
 
     private static void handleCatalogRequest(RequestCatalog request, IPayloadContext context) {
