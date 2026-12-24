@@ -4,9 +4,9 @@ Server-synchronized music player for Minecraft 1.21.1 / NeoForge 21.1.x / Java 2
 
 ## Current development status
 
-Fileplay now has a client catalog screen, a JavaSound playback engine, bounded audio transfer/cache, and a server-authoritative playback-state protocol. The CI build succeeds and the packaged JAR contains the MP3, FLAC, Vorbis, AAC/MP4 decoder libraries and their runtime dependencies.
+Fileplay now has a client catalog screen, a JavaSound playback engine, bounded audio transfer/cache, and a server-authoritative playback-state protocol. The CI build succeeds and the packaged JAR contains the MP3, FLAC, Vorbis and AAC decoder libraries and their runtime dependencies.
 
-**This is still a development build, not a fully validated release.** CI has successfully started a dedicated NeoForge server, and codec decoding has been smoke-tested with sample files. Multi-client synchronization and real audio-device output still need in-game testing.
+**This is still a development build, not a fully validated release.** CI has successfully started a dedicated NeoForge server, and the packaged decoder has been smoke-tested against MP3, FLAC, OGG Vorbis, AAC and WAV samples stored under the same `.audio` cache name used by the mod. Multi-client synchronization, GUI behavior and real audio-device output still need in-game testing.
 
 ## Server library
 
@@ -23,6 +23,8 @@ Fileplay now has a client catalog screen, a JavaSound playback engine, bounded a
 - Adding the first track starts it for connected clients; later players joining receive the current track and elapsed position.
 - Pause/resume, operator skip and operator seek broadcast updated playback state.
 - The GUI displays track progress and offers 10-second seek steps to operators.
+- Per-requester volume and mute preferences are stored locally in `fileplay/audio-settings.properties` on each client.
+- When a decoder exposes track duration metadata, the server advances to the next queued track automatically.
 - The queue is persisted in `fileplaymusik/queue.json`.
 - Each queue entry keeps the requester UUID and display name; requester disconnects do not delete queued entries.
 
@@ -73,9 +75,10 @@ Changes apply after restarting the server.
 ## Remaining work before release
 
 - Verify seek/progress behavior with a real client; the current GUI uses 10-second operator seek steps.
-- Better transfer retry/acknowledgement handling and disconnect cleanup.
+- Acknowledgement/windowing for large transfers; the current protocol uses paced chunks and retries a changed current-track request after the active transfer finishes.
+- A dedicated GUI for playlist and queue browsing; command-line playlist management and `/fileplay queue` are already available.
 - Confirm automatic next-track timing on OGG/MP3/WAV/FLAC/AAC samples; some containers do not expose duration metadata, in which case auto-advance is unavailable for that file.
-- Full real-world runtime testing with a dedicated server and at least two clients, including OGG/MP3/WAV/FLAC/AAC sample files.
-- Verify mod startup and audio output on both Windows and Linux.
+- Full real-world runtime testing with a dedicated server and at least two clients, including queue changes, late join, pause/resume, seek, voting and automatic advance.
+- Verify client startup and actual audio-device output on Windows and Linux.
 
-The catalog screen supports pagination.
+The catalog screen supports pagination. M4A/MP4 containers are not supported yet; AAC support currently means ADTS `.aac` files.
