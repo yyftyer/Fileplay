@@ -26,6 +26,19 @@ jobs:
           gradle-version: '8.14.5'
       - name: Build
         run: gradle build --no-daemon --stacktrace
+      - name: Dedicated server startup smoke test
+        shell: bash
+        run: |
+          mkdir -p run/server
+          printf 'eula=true\n' > run/server/eula.txt
+          set +e
+          timeout --signal=INT 180s gradle runServer --no-daemon --stacktrace 2>&1 | tee server-smoke.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if ! grep -q "Done (" server-smoke.log; then
+            echo "NeoForge server did not reach the ready state (exit code: ${status})."
+            exit 1
+          fi
       - name: Upload mod JAR
         uses: actions/upload-artifact@v4
         with:
